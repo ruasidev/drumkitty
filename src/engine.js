@@ -113,13 +113,17 @@ export function makeKit(ctx, destination, sounds, extras) {
 
   // ---- Channels ----
   const chans = {}, ducks = [], levels = {}, pans = {}, lfos = [];
-  let wow = [];
+  let wow = [], bassTone = null;
   function chan(kind) {
     if (chans[kind]) return chans[kind];
     const m = MIX[kind], input = ctx.createGain();
     let node = input;
-    // The bass dips on every kick, so the beat pumps
-    if (kind === 'bass') { const dk = ctx.createGain(); node.connect(dk); node = dk; ducks.push(dk); }
+    // The bass dips on every kick, so the beat pumps; it has a tone control of its own, for kits that want it warmer
+    if (kind === 'bass') {
+      const dk = ctx.createGain(); node.connect(dk); node = dk; ducks.push(dk);
+      bassTone = ctx.createBiquadFilter(); bassTone.type = 'lowpass'; bassTone.frequency.value = 20000; bassTone.Q.value = 0.5;
+      node.connect(bassTone); node = bassTone;
+    }
     // The keys go through tape that wobbles (a slow wow and a fast flutter, as deep as the kit asks, which for most
     // is not at all) and a tremolo that swings them side to side, as on the old suitcase pianos
     if (kind === 'keys') {
@@ -157,6 +161,7 @@ export function makeKit(ctx, destination, sounds, extras) {
     return input;
   }
   chan('keys');
+  chan('bass');
 
   // ---- The record ----
   // Surface noise, looping for as long as the kit is in use; it's only heard while the beat plays
@@ -177,6 +182,7 @@ export function makeKit(ctx, destination, sounds, extras) {
   function applyFx() {
     const fx = sounds.fx || {}, t = ctx.currentTime;
     tone.frequency.setTargetAtTime(fx.tone || 20000, t, 0.05);
+    bassTone.frequency.setTargetAtTime(fx.bassTone || 20000, t, 0.05);
     wow.forEach((g) => g.gain.setTargetAtTime(g.depth * (fx.wow || 0), t, 0.1));
     vinylGain.gain.setTargetAtTime(rolling && fx.vinyl ? 0.45 * fx.vinyl : 0, t, 0.15);
   }
@@ -211,7 +217,7 @@ export function makeKit(ctx, destination, sounds, extras) {
     return g;
   }
   // A closed hat cuts the open one short, as on a real hi-hat; a choke grabs the crash
-  let openHat = null, crashes = [];
+  let openHat = null, lastHorn = null, crashes = [];
   function cut(g, t) { if (g) { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, 0.012); } }
   // The swell: the crash backwards, lined up so its end (the crash's attack) lands `len` seconds after t
   function swell(t, v, len) {
@@ -353,9 +359,12 @@ export function makeKit(ctx, destination, sounds, extras) {
       if (kind === 'choke') { crashes.forEach((g) => cut(g, t)); crashes = []; return; }
       if (kind === 'swell') { swell(t, v, len); return; }
       if (kind === 'hat' || kind === 'open') cut(openHat, t);
+      // Another blast of the horn cuts the last one off, like slamming the button again
+      if (kind === 'horn') cut(lastHorn, t);
       const g = hit(kind, t, v);
       if (!g) return;
       if (kind === 'open') openHat = g;
+      if (kind === 'horn') lastHorn = g;
       if (kind === 'crash') { crashes.push(g); if (crashes.length > 4) crashes.shift(); }
       if (kind === 'kick' || kind === 'boom') {
         const dip = lastType === 'finger' || lastType === 'upright' ? 0.85 : 0.55;

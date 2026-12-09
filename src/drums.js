@@ -400,28 +400,37 @@ function scratch(sr, v, r, take) {
   filter(x, 'hp', 160, 0.7, sr); filter(x, 'lp', 9000, 0.7, sr);
   return [soft(unit(x, sr, dur), 0.6)];
 }
-// An air horn: three reedy, slightly out-of-tune horns blasting the same note (sawtooths, added up a harmonic at a
-// time so nothing aliases), scooping up into pitch, through the horn's bell, driven into distortion
+// An air horn, the kind on the front of a truck: three horns blasting a chord. Each is a reed that snaps shut once a
+// cycle (a thin pulse, rich in harmonics, added up a harmonic at a time so nothing aliases), its pitch scooping up as
+// the air pressure comes on, wavering a little, and sagging as it runs out. The bell leaves out the lows and rings at
+// a couple of pitches of its own; air hisses past the reeds; and the start is a hard "blat".
 function horn(sr, v, r) {
-  const dur = 0.6, x = buf(sr, dur + 0.05);
-  [[466, 1], [469.5, 0.8], [463, 0.7]].forEach(([f, a]) => {
-    let ph = r() * TAU;
-    const n = Math.floor(9000 / f);
+  const dur = 0.8, x = buf(sr, dur + 0.1);
+  // E, G sharp and B: a big, bright major chord, each horn a hair off where it should be
+  [[329.6, 1], [415.3, 0.85], [493.9, 0.7]].forEach(([f0, a]) => {
+    f0 *= 1 + (r() - 0.5) * 0.006;
+    const duty = 0.18 + r() * 0.04, n = Math.floor(9000 / f0);
+    const amps = Array.from({ length: n }, (_, k) => Math.sin(Math.PI * (k + 1) * duty) / (k + 1));
+    let ph = r() * TAU, drift = 0;
     for (let i = 0; i < x.length; i++) {
       const t = i / sr;
-      ph += TAU * f * (1 - 0.12 * Math.exp(-t / 0.03)) / sr;
+      drift += ((r() - 0.5) * 0.004 - drift) * 0.002;
+      ph += TAU * f0 * (1 - 0.09 * Math.exp(-t / 0.035) - 0.015 * Math.max(0, t - 0.4) / 0.4 + drift) / sr;
       let s = 0;
-      for (let k = 1; k <= n; k++) s += Math.sin(k * ph) / k;
+      for (let k = 0; k < n; k++) s += amps[k] * Math.sin((k + 1) * ph);
       x[i] += s * a;
     }
   });
-  add(x, filter(noise(sr, dur, r, () => 1), 'bp', 2000, 0.7, sr), 0.6);
-  filter(x, 'pk', 1300, 1.5, sr, 6); filter(x, 'pk', 2900, 2, sr, 4);
-  for (let i = 0; i < x.length; i++) {
-    const t = i / sr, e = Math.min(1, t / 0.012) * (t > dur - 0.06 ? Math.max(0, (dur - t) / 0.06) : 1) * (1 - 0.15 * t / dur);
-    x[i] = Math.tanh(x[i] * 0.9) * e;
+  const out = unit(x, sr, 0.3);
+  add(out, unit(filter(noise(sr, dur + 0.1, r, () => 1), 'bp', 2500, 0.8, sr), sr, 0.3), 0.12);
+  add(out, unit(filter(noise(sr, 0.1, r, decays(0.02)), 'bp', 1500, 1, sr), sr, 0.02), 0.5);
+  filter(out, 'hp', 280, 0.7, sr); filter(out, 'pk', 1100, 1.2, sr, 5); filter(out, 'pk', 2400, 1.8, sr, 4);
+  const k = 1 / (peak(out) || 1);
+  for (let i = 0; i < out.length; i++) {
+    const t = i / sr, e = Math.min(1, t / 0.015) * (1 + 0.35 * Math.exp(-t / 0.03)) * (1 - 0.1 * t / dur) * (t > dur - 0.08 ? Math.max(0, (dur - t) / 0.08) : 1);
+    out[i] = Math.tanh(out[i] * k * 1.8) * e;
   }
-  return [filter(x, 'lp', 8000, 0.7, sr)];
+  return [filter(out, 'lp', 7000, 0.7, sr)];
 }
 
 // ---- The electro kit: an early-80s drum machine, circuit by circuit ----
@@ -865,8 +874,8 @@ const KITTY = {
 };
 export const KITS = { studio: STUDIO, dusty: DUSTY, electro: ELECTRO, jazz: JAZZ, arena: ARENA, chip: CHIP, kitty: KITTY };
 // What a kit does to the whole mix: the dusty one plays on a record (surface noise), through tape (the keys wobble)
-// with the top end rolled off
-export const KIT_FX = { studio: {}, dusty: { vinyl: 1, wow: 1, tone: 9500 }, electro: {}, jazz: {}, arena: {}, chip: {}, kitty: {} };
+// with the top end rolled off, and the bass warm and round (its top rolled off further)
+export const KIT_FX = { studio: {}, dusty: { vinyl: 1, wow: 1, tone: 9500, bassTone: 1100 }, electro: {}, jazz: {}, arena: {}, chip: {}, kitty: {} };
 
 // Render one sound of a kit: [{ v, takes: [[left, right?], ...] }, ...], scaled so the hardest take peaks at `peak`
 // and the softer layers keep their place below it

@@ -170,7 +170,7 @@ const chords = ['Dm9', 'G13', 'Cmaj9', 'Am9']
 const roots  = ['d', 'g', 'c', 'a']
 const n = bar % 4
 keys(chords[n] + ':16', { strum: 1.4 })
-bass(roots[n] + '...|....|..' + roots[n] + '.|....')
+bass(roots[n] + '---|----|..' + roots[n] + '-|----')   // - holds a note
 `,
   'CHAOS.BC': `// CHAOS.BC - a drummer who cannot sit still
 bpm(170); kit('electro')
@@ -222,6 +222,24 @@ const cats = ['tomHi', 'tomMid', 'tomLo']
 hit(cats[bar % 3], 12)
 if (bar % 4 == 3) hit('horn', 14)    // MEOOOOW
 keys(['Cmaj7:8 Am7:8', 'Dm7:8 G7:8'])
+`,
+  'JUNGLE.BC': `// JUNGLE.BC - lo-fi jungle: the break chopped up fresh every bar, rain on the window
+bpm(168); kit('dusty'); swing(0.08); crashes(false)
+
+const kicks  = ['x.x.|....|..x.|....', 'x.x.|....|..xx|....', 'x...|..x.|..x.|....']
+const snares = ['....|x..g|.g.x|..x.', '....|x..g|.g..|x..g', '..g.|x..g|.gx.|..x.']
+kick (pick(kicks))
+snare(bar % 4 == 3 ? '....|x.gx|.g..|xrrx' : pick(snares))   // a roll every 4th bar
+hat  ('x.o.', { gain: 0.55, nudge: 6 })
+ride ('o...', { gain: 0.35 })
+if (bar % 8 == 7) hit('swell', 8, 0.5)                          // a cymbal backwards into the next phrase
+
+// Slow chords over the fast drums: that's the lo-fi part
+const chords = ['Fmaj9', 'Fmaj9', 'Em9', 'Em9', 'Dm9', 'Dm9', 'Cmaj9', 'E7#9']
+const roots  = ['f', 'f', 'e', 'e', 'd', 'd', 'c', 'e']
+const n = bar % 8
+keys(chords[n] + ':16', { strum: 1.4 })
+bass(roots[n] + '---|----|--.' + roots[n] + '|----', { type: 'sub' })   // - holds the note
 `,
   'BOSS.BC': `// BOSS.BC - the final level. it gets harder.
 bpm(150 + Math.min(bar, 30)); kit('chip')   // faster every bar, up to a point
