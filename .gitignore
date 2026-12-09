@@ -1,0 +1,4 @@
+.DS_Store
+node_modules/
+# Local preview config for Claude Code
+.claude/

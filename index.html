@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en" data-skin="classic">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DrumKitty 2003</title>
+    <meta name="description" content="DrumKitty 2003: a drum machine on a desktop from 2003. Sixteen synthesized drums, a step sequencer, a mixer, Beat Script, fills, skins, and Burn to CD." />
+    <meta name="theme-color" content="#0a246a" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath d='M2 2l3 3h6l3-3v10H2z' fill='%23fff' stroke='%23000'/%3E%3Crect x='5' y='7' width='1' height='2'/%3E%3Crect x='10' y='7' width='1' height='2'/%3E%3Crect x='7' y='9' width='2' height='1' fill='%23ff5fae'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=VT323&family=Varela+Round&display=swap" />
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="src/app.js"></script>
+  </head>
+  <body>
+    <!-- The desktop and its icons (double-click to open) -->
+    <div class="desktop" id="desktop">
+      <div class="icons" id="icons" role="listbox" aria-label="Desktop">
+        <button class="icon" type="button" data-open="w-player"><span data-icon="kitty"></span><b>DrumKitty 2003</b></button>
+        <button class="icon" type="button" data-open="w-lib"><span data-icon="folder"></span><b>My Beats</b></button>
+        <button class="icon" type="button" data-open="w-script"><span data-icon="notepad"></span><b>beat.txt</b></button>
+        <button class="icon" type="button" data-open="w-readme"><span data-icon="notepad"></span><b>README.TXT</b></button>
+        <button class="icon" type="button" data-open="w-trash"><span data-icon="trash"></span><b>Trash Can</b></button>
+        <button class="icon" type="button" data-open="ringtones"><span data-icon="warn"></span><b>FREE_RINGTONES.exe</b></button>
+      </div>
+    </div>
+
+    <!-- ===== DrumKitty Player: the LCD, the transport, the knobs ===== -->
+    <section class="window" id="w-player" data-win data-title="DrumKitty 2003" data-icon="kitty16" data-h="auto" data-w="452" data-min-w="452" data-resize="none">
+      <nav class="menubar" aria-label="Menu">
+        <div class="menu"><button type="button" class="menu-btn"><u>F</u>ile</button>
+          <div class="menu-list">
+            <button type="button" data-act="new">New Beat</button>
+            <button type="button" data-act="library">Open...<kbd>Ctrl+O</kbd></button>
+            <button type="button" data-act="save">Save As...<kbd>Ctrl+S</kbd></button>
+            <hr />
+            <button type="button" data-act="share">Send to a Friend...</button>
+            <button type="button" data-act="burn">Burn to CD...</button>
+            <hr />
+            <button type="button" data-act="shutdown">Exit</button>
+          </div></div>
+        <div class="menu"><button type="button" class="menu-btn"><u>E</u>dit</button>
+          <div class="menu-list">
+            <button type="button" data-act="undo">Undo<kbd>Ctrl+Z</kbd></button>
+            <button type="button" data-act="redo">Redo<kbd>Ctrl+Y</kbd></button>
+            <hr />
+            <button type="button" data-act="clear">Clear Pattern</button>
+            <button type="button" data-act="lucky">I'm Feeling Lucky</button>
+            <button type="button" data-act="double">Double-Time Hats</button>
+            <button type="button" data-act="tap">Tap Tempo<kbd>T</kbd></button>
+            <hr />
+            <button type="button" data-act="defrag">Defragment Beat...</button>
+          </div></div>
+        <div class="menu"><button type="button" class="menu-btn"><u>W</u>indow</button>
+          <div class="menu-list">
+            <button type="button" data-act="w:w-seq">Step Sequencer</button>
+            <button type="button" data-act="w:w-pads">Drum Pads</button>
+            <button type="button" data-act="w:w-mixer">Mixer</button>
+            <button type="button" data-act="w:w-viz">Visualizer</button>
+            <button type="button" data-act="w:w-script">Beat Script</button>
+            <button type="button" data-act="w:w-lib">Beat Library</button>
+            <hr />
+            <button type="button" data-act="cascade">Cascade</button>
+            <button type="button" data-act="tile">Tile</button>
+            <button type="button" data-act="resetLayout">Reset Layout</button>
+          </div></div>
+        <div class="menu"><button type="button" class="menu-btn"><u>H</u>elp</button>
+          <div class="menu-list">
+            <button type="button" data-act="tip">Tip of the Day...</button>
+            <button type="button" data-act="keys">Keyboard Shortcuts</button>
+            <button type="button" data-act="web">DrumKitty on the Web</button>
+            <button type="button" data-act="update">Check for Updates...</button>
+            <hr />
+            <button type="button" data-act="about">About DrumKitty...</button>
+          </div></div>
+      </nav>
+      <div class="plate player">
+        <i class="screw"></i><i class="screw"></i><i class="screw"></i><i class="screw"></i>
+        <div class="player-top">
+          <div class="logo" aria-hidden="true"><b>DrumKitty</b><span>2003</span></div>
+          <canvas class="vu" id="vu" width="40" height="64" aria-hidden="true"></canvas>
+        </div>
+        <div class="lcd">
+          <div class="lcd-marquee"><span id="lcdMarquee"></span></div>
+          <div class="lcd-row">
+            <div class="lcd-cell"><small>BPM</small><b id="lcdBpm" data-ghost="888">120</b></div>
+            <div class="lcd-cell"><small>BAR</small><b id="lcdBar" data-ghost="88.8">01.1</b></div>
+            <div class="lcd-cell"><small>TIME</small><b id="lcdMeter">4/4</b></div>
+            <div class="lcd-cell lcd-right"><small>STATUS</small><b id="lcdStatus">READY</b></div>
+          </div>
+        </div>
+        <div class="transport">
+          <button class="hw" type="button" id="play" aria-pressed="false" title="Play / Stop (Space)"><span data-icon="play"></span><span class="sr">Play</span></button>
+          <button class="hw" type="button" id="stop" title="Stop"><span data-icon="stop"></span><span class="sr">Stop</span></button>
+          <button class="hw" type="button" id="rec" aria-pressed="false" title="Record the pads into the pattern"><span data-icon="rec"></span><span class="sr">Record</span></button>
+          <span class="hw-sep"></span>
+          <button class="led" type="button" id="fills" aria-pressed="true" title="A fill every 4 bars, a big one every 8"><i></i>FILLS</button>
+          <button class="led" type="button" id="bassBtn" aria-pressed="true" title="Play the bass line"><i></i>BASS</button>
+          <label class="meter-pick" title="Time signature"><small>TIME SIG</small><select id="meter"></select></label>
+        </div>
+        <div class="knobs" id="knobs"></div>
+        <div class="player-actions">
+          <button class="hw hw-text hw-red" type="button" id="nudge" title="Shakes the window. Plays a fill. Builds character.">NUDGE!</button>
+          <button class="hw hw-text" type="button" id="burn" title="Make a WAV file. The CD is imaginary.">BURN TO CD</button>
+          <button class="hw hw-text" type="button" id="share" title="Put the whole beat in a link">SEND TO FRIEND</button>
+        </div>
+      </div>
+      <footer class="statusbar">
+        <span class="sb" id="sbReady">Ready</span>
+        <span class="sb" id="sbSpeed">56.6 kbps</span>
+        <span class="sb sb-grow" id="sbHits">0 hits</span>
+      </footer>
+    </section>
+
+    <!-- ===== Step Sequencer ===== -->
+    <section class="window" id="w-seq" data-win data-title="Step Sequencer - boom_bap_FINAL.mew" data-icon="new" data-w="760" data-h="470" data-min-w="420" data-min-h="240">
+      <div class="toolbar">
+        <button class="tool" type="button" data-act="clear" title="Clear pattern"><span data-icon="new"></span></button>
+        <button class="tool" type="button" data-act="lucky" title="I'm Feeling Lucky"><span data-icon="lucky"></span></button>
+        <button class="tool tool-text" type="button" data-act="double" title="Double-time hats">x2 HATS</button>
+        <span class="tool-sep"></span>
+        <button class="tool tool-text" type="button" data-act="undo" title="Undo (Ctrl+Z)">UNDO</button>
+        <button class="tool tool-text" type="button" data-act="redo" title="Redo (Ctrl+Y)">REDO</button>
+        <span class="tool-sep"></span>
+        <span class="barview">View bar: <button class="tool tool-text" type="button" id="barPrev" aria-label="Previous bar">&lt;</button><b id="barNum">1</b><button class="tool tool-text" type="button" id="barNext" aria-label="Next bar">&gt;</button></span>
+        <span class="tool-sep"></span>
+        <span class="tool-note" id="seqNote"></span>
+      </div>
+      <div class="win-body seq-body">
+        <div class="seq-scroll">
+          <div class="chase" id="chase" aria-hidden="true"></div>
+          <div class="grid" id="grid" aria-label="Step sequencer"></div>
+        </div>
+      </div>
+      <footer class="statusbar"><span class="sb sb-grow">Click: X loud &gt; O normal &gt; G ghost &gt; R roll. Right-click clears. Drag paints. &times;2 = changes each bar. &#8635;3 = loops on its own.</span></footer>
+    </section>
+
+    <!-- ===== Drum Pads ===== -->
+    <section class="window" id="w-pads" data-win data-title="Drum Pads" data-icon="drum16" data-h="auto" data-w="300" data-min-w="260" data-resize="none">
+      <div class="plate pads-plate">
+        <div class="pads" id="pads" aria-label="Drum pads"></div>
+        <p class="pads-note">Keys: 1-4 / Q-R / A-F / Z-V &nbsp; <button class="led" type="button" id="padRec" aria-pressed="false"><i></i>REC</button></p>
+      </div>
+    </section>
+
+    <!-- ===== Mixer ===== -->
+    <section class="window" id="w-mixer" data-win data-title="Mixer" data-icon="speaker" data-w="760" data-h="300" data-min-w="320" data-min-h="270">
+      <div class="win-body mixer-body"><div class="mixer" id="mixer"></div></div>
+    </section>
+
+    <!-- ===== Visualizer ===== -->
+    <section class="window" id="w-viz" data-win data-title="Visualizer" data-icon="burn" data-w="330" data-h="220" data-min-w="200" data-min-h="120">
+      <div class="win-body viz-body"><canvas class="viz" id="viz" aria-hidden="true"></canvas></div>
+      <footer class="statusbar"><span class="sb sb-grow" id="vizMode">Mode: Bars (right-click to change)</span></footer>
+    </section>
+
+    <!-- ===== Beat Library ===== -->
+    <section class="window" id="w-lib" data-win data-title="My Beats" data-icon="open" data-w="360" data-h="400" data-min-w="260" data-min-h="200">
+      <div class="toolbar"><span class="addr">Address</span><span class="addr-box">C:\My Documents\My Beats</span></div>
+      <div class="win-body lib-list" id="libList" role="listbox" aria-label="Beats" tabindex="0"></div>
+      <footer class="statusbar"><span class="sb sb-grow" id="libCount"></span></footer>
+    </section>
+
+    <!-- ===== Beat Script: the beat as text ===== -->
+    <section class="window" id="w-script" data-win data-title="beat.txt - Beat Script" data-icon="notepad" data-w="520" data-h="420" data-min-w="300" data-min-h="200">
+      <nav class="menubar">
+        <div class="menu"><button type="button" class="menu-btn"><u>F</u>ile</button>
+          <div class="menu-list">
+            <button type="button" data-act="scriptRevert">Revert to the beat</button>
+            <button type="button" data-act="save">Save As...</button>
+          </div></div>
+        <div class="menu"><button type="button" class="menu-btn"><u>H</u>elp</button>
+          <div class="menu-list"><button type="button" data-act="scriptHelp">How to write a beat</button></div></div>
+      </nav>
+      <textarea class="notepad" id="script" spellcheck="false" autocomplete="off" aria-label="Beat Script"></textarea>
+      <footer class="statusbar"><span class="sb sb-grow" id="scriptStatus">Edit the text and the beat follows.</span><span class="sb" id="scriptPos">Ln 1, Col 1</span></footer>
+    </section>
+
+    <!-- ===== README.TXT ===== -->
+    <section class="window" id="w-readme" data-win data-title="README.TXT - Notepad" data-icon="notepad" data-w="500" data-h="420" data-min-w="260" data-min-h="160">
+      <textarea class="notepad" id="readme" spellcheck="false" aria-label="README.TXT"></textarea>
+    </section>
+
+    <!-- ===== Trash Can ===== -->
+    <section class="window" id="w-trash" data-win data-title="Trash Can" data-icon="trash" data-w="360" data-h="240" data-min-w="260" data-min-h="160">
+      <div class="toolbar"><button class="tool tool-text" type="button" id="trashRestore">Restore</button><button class="tool tool-text" type="button" id="trashEmpty">Empty Trash Can</button></div>
+      <div class="win-body lib-list" id="trashList" role="listbox" aria-label="Trash" tabindex="0"></div>
+    </section>
+
+    <!-- ===== DrumKitty Properties ===== -->
+    <section class="window" id="w-props" data-win data-title="DrumKitty Properties" data-icon="info" data-h="auto" data-w="400" data-min-w="400" data-resize="none">
+      <div class="win-body props">
+        <div class="tabs" role="tablist" id="tabs">
+          <button type="button" role="tab" aria-selected="true" data-tab="display">Display</button>
+          <button type="button" role="tab" aria-selected="false" data-tab="sound">Sound</button>
+          <button type="button" role="tab" aria-selected="false" data-tab="assistant">Assistant</button>
+          <button type="button" role="tab" aria-selected="false" data-tab="general">General</button>
+        </div>
+        <div class="tab-panel" data-panel="display">
+          <div class="preview" aria-hidden="true"><div class="preview-win"><i></i><b>Active Window</b></div></div>
+          <fieldset><legend>Skin</legend><div id="skinList"></div></fieldset>
+        </div>
+        <div class="tab-panel" data-panel="sound" hidden>
+          <fieldset><legend>Playback</legend>
+            <label><input type="checkbox" id="optFills" checked /> Play a fill every 4 bars (and a big one every 8)</label>
+            <label><input type="checkbox" id="optBass" checked /> Play bass lines</label>
+            <label><input type="checkbox" id="optCowbell" /> More cowbell (adds cowbell)</label>
+          </fieldset>
+          <fieldset><legend>Advanced</legend>
+            <label><input type="checkbox" checked disabled /> Enable 3DNow! drum acceleration</label>
+            <label><input type="checkbox" id="optTurbo" /> TURBO button (makes everything 7% more turbo)</label>
+            <label><input type="checkbox" checked disabled /> Y2K compliant</label>
+          </fieldset>
+        </div>
+        <div class="tab-panel" data-panel="assistant" hidden>
+          <div class="assistant-row"><svg class="stix-mini" viewBox="0 0 80 120" aria-hidden="true"><use href="#stixArt" /></svg>
+            <fieldset><legend>Stix</legend>
+              <label><input type="checkbox" id="optStix" checked /> Show Stix and his tips</label>
+              <label><input type="checkbox" id="optTips" checked /> Show Tip of the Day at startup</label>
+              <label><input type="checkbox" checked disabled /> Make Stix less annoying (not available)</label>
+            </fieldset></div>
+        </div>
+        <div class="tab-panel" data-panel="general" hidden>
+          <p><b>DrumKitty 2003</b><br />Version 2.0.3 (Build 1337)<br />&copy; 2001-2003 Kitty Soft Inc. All rights reversed.</p>
+          <p>Registered to: <b>YOU</b><br />Organization: <b>The Band</b><br />Product ID: 1337-MEOW-00042-OEM</p>
+          <p>Samples included: 0<br />Cowbells included: 1 (expandable)</p>
+          <div class="badges"><span class="badge b1">DRUMKITTY<br /><b>POWERED</b></span><span class="badge b2">MADE WITH<br /><b>NOTEPAD</b></span><span class="badge b3">VALID<br /><b>HTML 3.2*</b></span><span class="badge b4">BEST AT<br /><b>800x600</b></span></div>
+        </div>
+        <div class="props-buttons"><button class="btn" type="button" data-props="ok">OK</button><button class="btn" type="button" data-props="ok">Cancel</button><button class="btn" type="button" disabled>Apply</button></div>
+      </div>
+    </section>
+
+    <!-- Stix, the assistant (a drumstick with opinions) -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+      <g id="stixArt">
+        <path d="M33 22 Q40 6 47 22 L52 112 Q40 118 28 112 Z" fill="#e8b878" stroke="#5a3a14" stroke-width="2" />
+        <path d="M37 24 L36 108" stroke="#f8dcae" stroke-width="3" />
+        <ellipse cx="40" cy="18" rx="9" ry="10" fill="#f0c890" stroke="#5a3a14" stroke-width="2" />
+        <ellipse cx="34" cy="50" rx="6" ry="7" fill="#fff" stroke="#000" stroke-width="1.5" /><ellipse cx="47" cy="50" rx="6" ry="7" fill="#fff" stroke="#000" stroke-width="1.5" />
+        <circle cx="35" cy="52" r="2.6" /><circle cx="46" cy="52" r="2.6" />
+        <path d="M28 40 L38 43 M53 40 L43 43" stroke="#000" stroke-width="2" />
+        <path d="M33 64 Q40 70 47 64" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" />
+      </g></defs></svg>
+    <aside class="stix" id="stix" hidden aria-live="polite">
+      <div class="stix-bubble">
+        <p id="stixText"></p>
+        <div class="stix-actions"><button class="btn btn-small" type="button" id="stixNext">Another tip</button><button class="btn btn-small" type="button" id="stixBye">Go away</button></div>
+        <label class="stix-never"><input type="checkbox" id="stixNever" /> Don't show me tips</label>
+      </div>
+      <svg class="stix-guy" viewBox="0 0 80 120" aria-hidden="true"><use href="#stixArt" /></svg>
+    </aside>
+
+    <!-- Dialogs: one at a time, in the middle, everything else waits -->
+    <div class="modal" id="modal" hidden>
+      <section class="window dialog is-active" role="alertdialog" aria-modal="true" aria-labelledby="dialogTitle">
+        <header class="titlebar"><span class="tb-icon" id="dialogIcon"></span><h2 class="tb-title" id="dialogTitle"></h2><span class="tb-buttons"><button class="tb-btn tb-close" type="button" data-close-dialog aria-label="Close"><i class="g-close"></i></button></span></header>
+        <div class="dialog-body" id="dialogBody"></div>
+      </section>
+    </div>
+
+    <!-- The splash screen, like any program from 2003 -->
+    <div class="splash" id="splash">
+      <div class="splash-box">
+        <div class="splash-art">
+          <span class="burst">NEW!!<br />^_^</span><span class="splash-kitty" data-icon="kitty"></span>
+          <p class="splash-logo">DrumKitty<em>2003</em></p>
+          <p class="splash-tag">~* Purrfessional Beat Edition *~</p>
+        </div>
+        <div class="splash-info">
+          <p>Version 2.0.3 (Build 1337)<br />Copyright &copy; 2001-2003 Kitty Soft Inc. All rights reversed.<br />This product is licensed to: <b>YOU</b></p>
+          <p class="splash-load" id="splashLoad" aria-live="polite">Starting up...</p>
+          <div class="blocks" aria-hidden="true"><div id="splashBlocks"></div></div>
+        </div>
+      </div>
+      <p class="splash-skip">Click anywhere to skip</p>
+    </div>
+
+    <!-- The Start menu -->
+    <div class="startmenu" id="startMenu" hidden role="menu">
+      <div class="start-side"><span>DrumKitty <b>2003</b></span></div>
+      <div class="start-items" id="startItems"></div>
+    </div>
+
+    <!-- The taskbar -->
+    <div class="taskbar" id="taskbarBar">
+      <button class="start" type="button" id="startBtn" aria-haspopup="menu" aria-expanded="false"><span data-icon="kitty16"></span><b>Start</b></button>
+      <span class="quick"><button class="tool" type="button" data-act="desktop" title="Show Desktop"><span data-icon="folder"></span></button></span>
+      <div class="tasks" id="tasks"></div>
+      <div class="tray">
+        <button class="tray-btn" type="button" id="trayVolume" title="Volume"><span data-icon="speaker"></span></button>
+        <span class="tray-text" id="trayAv" title="AntiVirus 2003: 0 viruses, 1 cowbell">AV</span>
+        <span id="clock" title=""></span>
+      </div>
+      <div class="volpop" id="volPop" hidden><small>Volume</small><input type="range" id="volSlider" min="0" max="100" value="80" aria-label="Master volume" /><label><input type="checkbox" id="volMute" /> Mute</label></div>
+    </div>
+    <p class="toast" id="toast" role="status" aria-live="polite"><b id="toastTitle">DrumKitty</b><span id="toastText"></span></p>
+  </body>
+</html>

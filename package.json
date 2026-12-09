@@ -1,0 +1,11 @@
+{
+  "name": "drumkitty",
+  "version": "2.0.3",
+  "description": "DrumKitty 2003: a drum machine in an early-2000s skin. Sixteen physically modeled drums, a step sequencer, fills, a window manager, skins, and BURN TO CD. No build, no backend.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/",
+    "start": "python3 -m http.server 4174"
+  }
+}
