@@ -2,6 +2,7 @@
 // "Don't show me tips" is remembered. say() lets the app make him comment on things. TIPS also feed Tip of the Day.
 export const TIPS = [
   'Hi!! It looks like you\'re making a beat. Would you like help? (I can\'t actually help. I\'m a stick. But I believe in u :3)',
+  'There are already loads of beats in My Beats (the folder on ur desktop)!! Lo-fi, jungle, breakbeats, jazz... double-click one and press play :D',
   'Clicking a step more than once changes it: x is LOUD, o is normal, g is a ghost note, r is a roll.',
   'Right-click a step to clear it. Like a pro ^_^',
   'Hold the mouse down and drag across a row to paint a bunch of steps at once!! :D',

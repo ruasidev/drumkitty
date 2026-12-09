@@ -78,6 +78,20 @@ body.is-dragging, body.is-resizing { user-select: none; }
 .icon { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 76px; padding: 3px 2px; border: 0; background: none; color: #fff; }
 .icon b { max-width: 74px; padding: 0 2px; font-weight: normal; text-align: center; text-shadow: 1px 1px 0 #000; overflow-wrap: anywhere; }
 .icon:focus { outline: none; }
+.icon { position: relative; }
+/* NEW!, the way every website said it */
+.icon-new { position: absolute; top: -2px; right: 6px; padding: 0 3px; font: bold 9px/13px Tahoma, sans-serif; font-style: normal; color: #ff0; background: #e00000; box-shadow: 1px 1px 0 #000; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { color: #fff; background: #c00080; } }
+/* The balloon: tooltip yellow, a tail pointing at what it's about, a close button in the corner */
+.balloon { position: fixed; z-index: 1500; max-width: 270px; padding: 7px 26px 8px 10px; background: #ffffe1; color: #000; border: 1px solid #000; border-radius: 8px; box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.35); cursor: pointer; font: 11px/1.35 Tahoma, sans-serif; }
+.balloon::before, .balloon::after { content: ""; position: absolute; border: solid transparent; }
+.balloon.left::before { left: -14px; top: var(--tail, 16px); border-width: 7px 14px 7px 0; border-right-color: #000; }
+.balloon.left::after { left: -12px; top: calc(var(--tail, 16px) + 1px); border-width: 6px 12px 6px 0; border-right-color: #ffffe1; }
+.balloon.up::before { top: -14px; left: var(--tail, 16px); border-width: 0 7px 14px; border-bottom-color: #000; }
+.balloon.up::after { top: -12px; left: calc(var(--tail, 16px) + 1px); border-width: 0 6px 12px; border-bottom-color: #ffffe1; }
+.balloon-title { display: block; margin-bottom: 3px; }
+.balloon-x { position: absolute; top: 4px; right: 4px; width: 16px; height: 16px; padding: 0; border: 1px solid transparent; background: none; font: bold 13px/12px Tahoma, sans-serif; color: #444; }
+.balloon-x:hover { border-color: #888; background: #fff; }
 .icon.is-sel b { background: var(--sel); color: var(--sel-ink); outline: 1px dotted #fff; text-shadow: none; }
 .icon.is-sel span { filter: brightness(0.7) sepia(1) hue-rotate(190deg) saturate(3); }
 

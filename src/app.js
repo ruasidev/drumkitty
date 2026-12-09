@@ -1305,7 +1305,8 @@ function freeRingtone() {
   setTimeout(() => msg('Ringtone Sent', 'info', '<p>Ur free ringtone was sent 2 ur phone!!</p><p>(no it wasn\'t. we don\'t even have ur number. it was just the airhorn :3)</p>'), 1800);
 }
 function tipOfTheDay() {
-  let i = Math.floor(Math.random() * TIPS.length);
+  // The first time, the first tip is the one about My Beats
+  let i = store.get('dk-seen-lib', '') ? Math.floor(Math.random() * TIPS.length) : Math.max(0, TIPS.findIndex((t) => t.includes('My Beats')));
   dialog('Tip of the Day', 'bulb', '<div class="msg"><span data-icon="bulb"></span><div><p><b>Did you know...</b></p><p id="tipText"></p></div></div>' +
     '<label style="display:flex;gap:4px;align-items:center;margin-top:6px"><input type="checkbox" id="tipStartup"> Show tips at startup</label>' +
     '<div class="dialog-buttons"><button class="btn" type="button" id="tipNext">Next Tip</button><button class="btn" type="button" id="tipClose" data-default>Close</button></div>', () => {
@@ -1406,6 +1407,49 @@ function clock() {
 clock();
 setInterval(clock, 10000);
 
+// ---- Pointing people at My Beats until they've been in once: a NEW! on the icon, and a balloon pointing at it ----
+const beatCount = PRESETS.filter((p) => p.group).length;
+function pointToLibrary() {
+  if (store.get('dk-seen-lib', '')) return;
+  $('libNew').hidden = false;
+  // After the Tip of the Day (and anything else in the way) has gone
+  const wait = setInterval(() => {
+    if (!$('modal').hidden || !$('splash').hidden) return;
+    clearInterval(wait);
+    setTimeout(() => {
+      if (store.get('dk-seen-lib', '')) return;
+      balloon($('libIcon'), 'U have ' + beatCount + ' beats!!', 'Lo-fi, jungle, breakbeats, jazz and more are already in My Beats. Click here to have a look ^_^', () => wm.open('w-lib'));
+    }, 900);
+  }, 400);
+}
+wm.wins['w-lib'].el.addEventListener('wm:open', () => {
+  store.set('dk-seen-lib', '1');
+  $('libNew').hidden = true;
+  $('balloon').hidden = true;
+});
+// A balloon next to `target` (to its right, or under it if there's no room), with a tail pointing at it; a click on
+// it does `act`, the x just closes it; it goes by itself after a while
+function balloon(target, title, text, act) {
+  const b = $('balloon'), r = target.getBoundingClientRect();
+  b.querySelector('.balloon-title').textContent = title;
+  b.querySelector('.balloon-text').textContent = text;
+  b.hidden = false;
+  const w = b.offsetWidth, h = b.offsetHeight, right = r.right + 16 + w < innerWidth - 8;
+  b.className = 'balloon ' + (right ? 'left' : 'up');
+  if (right) {
+    b.style.left = r.right + 14 + 'px';
+    b.style.top = Math.max(8, r.top + r.height / 2 - 23) + 'px';
+    b.style.setProperty('--tail', Math.min(h - 22, r.top + r.height / 2 - 7 - parseFloat(b.style.top)) + 'px');
+  } else {
+    b.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - 24)) + 'px';
+    b.style.top = r.bottom + 14 + 'px';
+    b.style.setProperty('--tail', Math.max(8, r.left + r.width / 2 - 7 - parseFloat(b.style.left)) + 'px');
+  }
+  b.onclick = (e) => { b.hidden = true; if (!e.target.closest('.balloon-x')) act(); };
+  clearTimeout(balloon.t);
+  balloon.t = setTimeout(() => { b.hidden = true; }, 25000);
+}
+
 // ---- Status, toasts, away messages ----
 function status(t) { $('sbReady').textContent = t; clearTimeout(status.t); status.t = setTimeout(() => { $('sbReady').textContent = 'Ready'; }, 2600); }
 const SPEEDS = ['56.6 kbps', '28.8 kbps', 'Broadband!! 1.5 Mbps', '33.6 kbps (someone picked up the phone)', '14.4 kbps (it\'s raining)'];
@@ -1465,6 +1509,7 @@ function splashDone() {
   $('splash').hidden = true;
   if (store.get('dk-tips', '1') === '1') tipOfTheDay();
   setTimeout(() => toast('Stix has signed in.', 'DrumKitty Messenger'), 1200);
+  pointToLibrary();
   if (fromLink) setTimeout(() => toast('Ur friend sent u a beat!! Press play :D'), 5000);
   setTimeout(() => toast('A new version of DrumKitty is available!! Help > Check for Updates', 'DrumKitty Update'), 90000);
 }

@@ -18,7 +18,7 @@
     <div class="desktop" id="desktop">
       <div class="icons" id="icons" role="listbox" aria-label="Desktop">
         <button class="icon" type="button" data-open="w-player"><span data-icon="kitty"></span><b>DrumKitty 2003</b></button>
-        <button class="icon" type="button" data-open="w-lib"><span data-icon="folder"></span><b>My Beats</b></button>
+        <button class="icon" type="button" data-open="w-lib" id="libIcon"><span data-icon="folder"></span><b>My Beats</b><i class="icon-new" id="libNew" hidden>NEW!</i></button>
         <button class="icon" type="button" data-open="w-script"><span data-icon="notepad"></span><b>beat.txt</b></button>
         <button class="icon" type="button" data-open="w-term"><span data-icon="term"></span><b>BEATCODE.EXE</b></button>
         <button class="icon" type="button" data-open="w-readme"><span data-icon="notepad"></span><b>README.TXT</b></button>
@@ -315,5 +315,7 @@
       <div class="volpop" id="volPop" hidden><small>Volume</small><input type="range" id="volSlider" min="0" max="100" value="80" aria-label="Master volume" /><label><input type="checkbox" id="volMute" /> Mute</label></div>
     </div>
     <p class="toast" id="toast" role="status" aria-live="polite"><b id="toastTitle">DrumKitty</b><span id="toastText"></span></p>
+    <!-- A balloon, the kind that popped up from the tray to tell you about things: this one points at My Beats -->
+    <div class="balloon" id="balloon" role="status" hidden><button class="balloon-x" type="button" aria-label="Close">&times;</button><b class="balloon-title"></b><span class="balloon-text"></span></div>
   </body>
 </html>
