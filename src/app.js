@@ -4,7 +4,7 @@
 import { makeKit, loadKit, loadExtras, PANS } from './engine.js';
 import { KIT, KIT_IDS, METERS, CYCLE, KITS, BASSES, sixteenth, fillFor } from './sequencer.js';
 import { FILLS, DEFAULT_FILLS } from './fills.js';
-import { compileBar, inStep, charAt, setStep, refit, toTrack, euclid, CHARS, toScript, fromScript, readChords, barsIn, spreadBars, addBar, deleteBar, clearBar } from './beats.js';
+import { compileBar, inStep, charAt, setStep, refit, toTrack, euclid, CHARS, toScript, fromScript, readChords, barsIn, spreadBars, unloop, addBar, deleteBar, clearBar } from './beats.js';
 import { PRESETS, GROUPS } from './presets.js';
 import { encode, decode } from './share.js';
 import { render } from './wav.js';
@@ -36,7 +36,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 // ---- State ----
 let beat = clone(PRESETS[0]);
-const ui = { fills: true, bass: true, keys: true, follow: true, playing: 0, humanize: 0.5, volume: 0.8, rec: false, viewBar: 0, mute: {}, solo: {}, level: {}, pan: {}, hits: 0, said: {} };
+const ui = { fills: true, bass: true, keys: true, follow: true, playing: 0, humanize: 0.5, volume: 0.8, rec: false, viewBar: 0, mute: {}, solo: {}, level: {}, pan: {}, hits: 0, said: {}, lastView: 0, turned: 0 };
 let ac = null, kit = null;
 const assistant = stix();
 
@@ -222,16 +222,20 @@ function paintInfo() {
   info.keys.row.classList.toggle('is-off', !ui.keys);
 }
 // ---- Bars: a tab for each bar along the top of the sequencer. A change to a step changes only the bar on view. ----
+// The tabs are only rebuilt when they change, so a click that lands as a bar starts isn't lost
 function barInfo() {
   const n = barsIn(beat), at = ui.viewBar % n, playing = seq.on ? ui.playing % n : -1;
-  $('barTabs').innerHTML = Array.from({ length: n }, (_, i) => '<button type="button" role="tab" class="bartab" data-bar="' + i + '" aria-selected="' + (i === at) + '">' +
-      (i === playing ? '<i class="bt-led"></i>' : '') + 'Bar ' + (i + 1) + '</button>').join('') +
+  const html = Array.from({ length: n }, (_, i) => '<button type="button" role="tab" class="bartab" data-bar="' + i + '" aria-selected="' + (i === at) + '">' +
+      '<i class="bt-led"></i>Bar ' + (i + 1) + '</button>').join('') +
     '<span class="bt-tools"><button type="button" class="tool tool-text" data-bt="add" title="Add a bar after this one: a copy of it, for u to change">+ Add Bar</button>' +
     (n > 1 ? '<button type="button" class="tool tool-text" data-bt="del" title="Take this bar out">Delete Bar</button>' : '') +
     '<button type="button" class="tool tool-text" data-bt="clear" title="Empty the drums in this bar">Clear Bar</button>' +
     '<label class="bt-follow" title="Show each bar as it plays"><input type="checkbox" id="followBar"' + (ui.follow ? ' checked' : '') + '> Follow</label></span>';
-  $('seqNote').textContent = (n > 1 ? 'Editing bar ' + (at + 1) + ' of ' + n + ' (changes only this bar)' : 'One bar, round and round. + Add Bar to make the next one different!') +
+  if (html !== barInfo.html) { $('barTabs').innerHTML = html; barInfo.html = html; }
+  $('barTabs').querySelectorAll('.bartab').forEach((t, i) => t.classList.toggle('is-playing', i === playing));
+  $('seqNote').textContent = (n > 1 ? 'Editing bar ' + (at + 1) + ' of ' + n + (playing >= 0 && playing !== at ? ' (bar ' + (playing + 1) + ' is playing)' : ' (changes only this bar)') : 'One bar, round and round. + Add Bar to make the next one different!') +
     '   ' + beat.bpm + ' BPM ' + (METERS[beat.meter].label || beat.meter);
+  if (!seq.on) lcd('bar', pad2(at + 1) + '.1');
 }
 $('barTabs').addEventListener('click', (e) => {
   const tab = e.target.closest('[data-bar]'), b = e.target.closest('[data-bt]');
@@ -251,16 +255,31 @@ $('barTabs').addEventListener('change', (e) => {
 });
 // Before a step changes: every part written out bar by bar, so the change lands in this bar only
 function editable(id) {
+  const tr = beat.tracks[id];
+  if (tr && tr.loop) {
+    if (unloop(beat, id)) paintAll();
+    else status('The ' + id + ' is a loop, so this changes it in every bar it comes round in');
+  }
   const n = barsIn(beat);
   if (n < 2) return;
   spreadBars(beat, n);
   if (!beat.tracks[id]) beat.tracks[id] = { grids: Array(n).fill('.'.repeat(METERS[beat.meter].steps)), loop: false, nudge: 0, gain: 1 };
+}
+// Editing while it plays: the view stops following, so the edit stays in the bar on screen. If the view moved on
+// just as the click came, the click was meant for the bar before.
+function holdBar() {
+  if (!seq.on || !ui.follow) return;
+  ui.follow = false;
+  if (performance.now() - ui.turned < 250) ui.viewBar = ui.lastView;
+  paintAll();
+  status('Stopped following so ur edits stay in bar ' + (ui.viewBar % barsIn(beat) + 1) + ' ^_^');
 }
 // Clicking and painting
 let painting = null;
 grid.addEventListener('pointerdown', (e) => {
   const c = e.target.closest('.step');
   if (!c || e.button !== 0) return;
+  holdBar();
   const id = c.dataset.id, s = +c.dataset.s, tr = beat.tracks[id];
   const next = CYCLE[tr ? charAt(tr, ui.viewBar, s, METERS[beat.meter].steps) : '.'] || '.';
   remember();
@@ -279,6 +298,7 @@ grid.addEventListener('contextmenu', (e) => {
   const c = e.target.closest('.step');
   if (!c) return;
   e.preventDefault();
+  holdBar();
   remember();
   writeStep(c.dataset.id, +c.dataset.s, '.');
   syncScript();
@@ -298,11 +318,12 @@ grid.addEventListener('keydown', (e) => {
     const to = rows[KIT_IDS[(r + move[0] + KIT.length) % KIT.length]].cells[(s + move[1] + steps) % steps];
     c.tabIndex = -1; to.tabIndex = 0; to.focus();
   } else if (e.key === ' ' || e.key === 'Enter') {
+    holdBar();
     const tr = beat.tracks[id];
     remember();
     writeStep(id, s, CYCLE[tr ? charAt(tr, ui.viewBar, s, steps) : '.'] || '.');
     syncScript();
-  } else if (e.key === 'Delete' || e.key === 'Backspace') { remember(); writeStep(id, s, '.'); syncScript(); }
+  } else if (e.key === 'Delete' || e.key === 'Backspace') { holdBar(); remember(); writeStep(id, s, '.'); syncScript(); }
   else if (e.key === 'PageDown' || e.key === 'PageUp') { const n = barsIn(beat); ui.viewBar = (ui.viewBar % n + (e.key === 'PageDown' ? 1 : n - 1)) % n; if (seq.on) ui.follow = false; paintAll(); }
   else return;
   e.preventDefault();
@@ -405,8 +426,10 @@ function flash(id, v) {
 }
 
 // ---- The sequencer: each sixteenth scheduled a little ahead on the audio clock ----
-const seq = { on: false, bar: 0, step: 0, next: 0, timer: 0, compiled: [], plan: null, recent: [] };
+const seq = { on: false, run: 0, bar: 0, step: 0, next: 0, timer: 0, compiled: [], plan: null, recent: [] };
 const at = (t, fn) => setTimeout(fn, Math.max(0, (t - ac.currentTime) * 1000));
+// The screen's side of a step: skipped if Stop came first (steps are scheduled a little ahead)
+const onScreen = (t, fn) => { const run = seq.run; at(t, () => { if (seq.run === run) fn(); }); };
 function tick() {
   while (seq.next < ac.currentTime + 0.12) {
     const s = seq.step, t0 = seq.next;
@@ -419,7 +442,7 @@ function tick() {
       seq.plan = fillFor(beat, seq.bar);
       seq.compiled = compileBar(beat, seq.bar, { fills: ui.fills, plan: seq.plan, humanize: ui.humanize });
       const bar = seq.bar, plan = ui.fills ? seq.plan : null, compiled = seq.compiled, steps = METERS[beat.meter].steps, bb = beat;
-      at(t0, () => { barUI(bar, plan); viz.bar(compiled, steps); bcScreen.showBar(compiled, steps, bar, bb); bcScreen.status({ bar, bpm: bb.bpm, kit: currentKit() }); });
+      onScreen(t0, () => { barUI(bar, plan); viz.bar(compiled, steps); bcScreen.showBar(compiled, steps, bar, bb); bcScreen.status({ bar, bpm: bb.bpm, kit: currentKit() }); });
     }
     const sd = sixteenth(beat.bpm), steps = METERS[beat.meter].steps;
     for (const e of inStep(seq.compiled, s)) {
@@ -432,15 +455,17 @@ function tick() {
     seq.recent.push({ bar: seq.bar, s, t: t0 });
     if (seq.recent.length > 64) seq.recent.shift();
     const bar = seq.bar;
-    at(t0, () => stepUI(bar, s));
+    onScreen(t0, () => stepUI(bar, s));
     seq.step = (s + 1) % steps;
     if (seq.step === 0) seq.bar++;
     seq.next += sd;
   }
 }
-function play() {
+// Play starts at the bar on view. Bar numbers count from the top as if it had played from there, so fills, list
+// tracks, loops and each() land the same as they would on the way through.
+function play(from = ui.viewBar % barsIn(beat)) {
   if (!startAudio() || seq.on) return;
-  seq.on = true; seq.bar = 0; seq.step = 0; seq.recent = [];
+  seq.on = true; seq.bar = from; seq.step = 0; seq.recent = [];
   seq.next = ac.currentTime + 0.08;
   kit.resetGlide();
   kit.transport(true);
@@ -451,22 +476,21 @@ function play() {
   if (!ui.said.play) { ui.said.play = 1; setTimeout(() => assistant.say('yay it works!! now click some squares while it plays ^_^'), 3500); }
 }
 function stop() {
-  seq.on = false;
+  seq.on = false; seq.run++;
   clearInterval(seq.timer);
   if (kit) kit.transport(false);
   if (bc.runner) { bc.runner = null; bcScreen.stopped(); }
   setTimeout(() => { if (!seq.on && wm.isOpen('w-term')) bcPreview(); });
   $('play').setAttribute('aria-pressed', 'false');
-  if (ui.follow) ui.viewBar = 0;
+  ui.viewBar %= barsIn(beat);
   stepUI(0, -1);
   barUI(0, null);
   lcd('status', 'STOP');
-  lcd('bar', '01.1');
 }
 function barUI(bar, plan) {
   if (!seq.on) plan = null;
   const was = ui.viewBar, n = barsIn(beat);
-  if (seq.on) { ui.playing = bar; if (ui.follow) ui.viewBar = bar; }
+  if (seq.on) { ui.playing = bar; if (ui.follow && ui.viewBar !== bar) { ui.lastView = ui.viewBar; ui.turned = performance.now(); ui.viewBar = bar; } }
   if (was % n !== ui.viewBar % n || Object.values(beat.tracks).some((t) => t.loop)) paintAll(); else barInfo();
   [...chase.children].forEach((c, s) => c.classList.toggle('is-fill', !!plan && !plan.small && s >= plan.from));
   if (seq.on) lcd('status', plan && !plan.small ? 'FILL!' : ui.rec ? 'REC' : 'PLAY');
@@ -479,7 +503,7 @@ function stepUI(bar, s) {
   scriptStep(bar, s);
   if (s >= 0) bcScreen.step(s);
   if (s < 0) return;
-  KIT_IDS.forEach((id) => { const c = rows[id].cells[s]; if (c) c.classList.add('is-now'); });
+  if (bar % barsIn(beat) === ui.viewBar % barsIn(beat)) KIT_IDS.forEach((id) => { const c = rows[id].cells[s]; if (c) c.classList.add('is-now'); });
   if (chase.children[s]) chase.children[s].classList.add('is-now');
   let n = 0;
   groupStarts().forEach((st, i) => { if (s >= st) n = i; });
@@ -1029,7 +1053,7 @@ const bcScreen = beatcodeScreen($('bc'), {
     bc.runner = compileProgram(code);
     if (seq.on) return { ok: true, when: 'next' };
     remember();
-    play();
+    play(0);
     return { ok: true, when: 'now' };
   },
   stop: () => stop(),

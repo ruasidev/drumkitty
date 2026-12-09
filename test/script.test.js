@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toScript, fromScript, beat, chordNotes, readChords, compileBar, compileEach, refit, barsIn, spreadBars, addBar, deleteBar, clearBar } from '../src/beats.js';
+import { toScript, fromScript, beat, chordNotes, readChords, compileBar, compileEach, refit, barsIn, spreadBars, unloop, addBar, deleteBar, clearBar, setStep } from '../src/beats.js';
 import { seeded } from './helpers.js';
 import { PRESETS } from '../src/presets.js';
 
@@ -121,6 +121,23 @@ test('bars: how many, spread out, added, taken out, cleared, and it still plays 
   const one = beat('o.mew', { tracks: { kick: 'x...............' } });
   deleteBar(one, 0); assert.equal(barsIn(one), 1, 'the last bar stays');
   addBar(one, 0); assert.equal(barsIn(one), 2);
+});
+
+test('a loop written out bar by bar plays the same, and then a step changes in one bar only', () => {
+  const b = beat('l.mew', { tracks: { kick: ['x...............', 'x.......x.......'], bell: { grid: 'x..', loop: true }, rim: { grid: 'x......', loop: true } } });
+  const hits = (kind) => Array.from({ length: 12 }, (_, bar) => compileBar(b, bar, { humanize: 0 }).filter((e) => e.kind === kind).map((e) => e.at));
+  const before = hits('bell');
+  assert.equal(unloop(b, 'bell'), true);
+  assert.equal(b.tracks.bell.loop, false); assert.equal(b.tracks.bell.grids.length, 3, 'three steps against sixteen: round again in 3 bars');
+  assert.equal(barsIn(b), 6);
+  assert.deepEqual(hits('bell'), before);
+  spreadBars(b, 6);
+  assert.ok(!before[2].includes(0));
+  setStep(b, 'bell', 2, 0, 'x');
+  const after = hits('bell');
+  after.forEach((at, bar) => (bar % 6 === 2 ? assert.deepEqual(at, [0, ...before[bar]]) : assert.deepEqual(at, before[bar], 'bar ' + (bar + 1))));
+  assert.equal(unloop(b, 'rim'), false, 'seven bars against six would be 42: it stays a loop');
+  assert.equal(b.tracks.rim.loop, true);
 });
 
 test('a # inside a word is a sharp, not a comment', () => {

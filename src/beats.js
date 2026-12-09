@@ -215,6 +215,17 @@ export function spreadBars(b, n) {
   if (b.bass) b.bass.lines = out(b.bass.lines);
   if (b.keys) b.keys.lines = out(b.keys.lines);
 }
+// A loop written out bar by bar, for as many bars as it takes to meet the bar line again, so a step can change in one
+// bar only. It plays exactly the same. False (and left a loop) if that wouldn't come round within 16 bars.
+export function unloop(b, id) {
+  const t = b.tracks[id], steps = METERS[b.meter].steps;
+  if (!t || !t.loop) return true;
+  const len = t.grids[0].length, bars = len / gcd(len, steps), n = barsIn(b);
+  if (n * bars / gcd(n, bars) > 16) return false;
+  t.grids = Array.from({ length: bars }, (_, bar) => gridFor(t, bar, steps));
+  t.loop = false;
+  return true;
+}
 // Do fn to every part's list of bars (drums that aren't loops, the bass, the keys), written out bar by bar first
 function everyPart(b, fn) {
   spreadBars(b, barsIn(b));

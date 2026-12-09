@@ -126,7 +126,10 @@ and a limiter. A sound dropped onto a pad replaces that drum's takes until the p
 A track, the bass or the keys can be a list taking turns bar by bar, so a beat comes round again after the least
 common multiple of its lists' lengths (`barsIn`). The sequencer shows a tab per bar. Before a step changes, every part
 is written out bar by bar (`spreadBars`, which plays exactly the same), so the change lands in that bar only.
-`addBar`, `deleteBar` and `clearBar` work the same way.
+`addBar`, `deleteBar` and `clearBar` work the same way. A loop runs across the bar lines, so a step in it turns up in
+other bars too; before one changes, `unloop` writes it out bar by bar for as long as it takes to meet the bar line
+again (if that's within 16 bars), and it plays the same. Editing a step while the beat plays stops the view
+following it, so the edit lands in the bar on screen.
 
 ## BEATCODE
 

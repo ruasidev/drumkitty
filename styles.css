@@ -168,6 +168,7 @@ body.is-dragging, body.is-resizing { user-select: none; }
 .bartabs { flex: none; display: flex; align-items: flex-end; padding: 4px 4px 0; overflow-x: auto; white-space: nowrap; border-bottom: 1px solid var(--hi); }
 .bartab { position: relative; height: 20px; margin-right: -1px; padding: 0 10px; border: 0; background: var(--face); color: var(--ink); box-shadow: inset 1px 1px var(--hi), inset -1px 0 var(--dk), inset -2px 0 var(--lo); }
 .bartab[aria-selected="true"] { height: 24px; margin-bottom: -1px; z-index: 1; font-weight: bold; }
+.bartab:not(.is-playing) .bt-led { display: none; }
 .bt-led { display: inline-block; width: 7px; height: 7px; margin-right: 5px; background: #20d020; box-shadow: inset -1px -1px rgba(0, 0, 0, 0.4); }
 .bt-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; padding: 0 0 2px 10px; }
 .bt-follow { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; }
