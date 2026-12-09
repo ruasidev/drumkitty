@@ -1,5 +1,7 @@
 # DrumKitty 2003 ~* Purrfessional Beat Edition *~
 
+**Vibecoded project for fun**
+
 A drum machine for making phat beats, dressed up as the shareware you'd have downloaded off a CD-ROM in 2003. It runs
 in a browser with no install, no build and no backend.
 
