@@ -12,6 +12,8 @@ test('every library beat survives the round trip through a link (its each() come
     for (const [id, tr] of Object.entries(p.tracks)) if (tr.grids.some((g) => /[^.]/.test(g))) assert.deepEqual(back.tracks[id], tr, `${p.file} ${id}`);
     if (p.bass) assert.deepEqual(back.bass, p.bass, p.file);
     if (p.events) assert.deepEqual(back.events, p.events, p.file);
+    assert.deepEqual(back.keys, p.keys, p.file);
+    assert.equal(back.kit, p.kit, p.file);
     assert.equal(back.each, p.each, p.file);
   }
 });
@@ -36,4 +38,14 @@ test('broken or tampered links give null, not a broken beat', () => {
   assert.equal(decode(tamper((d) => { d.t.kick = '<b>.............'; })), null, 'bad characters');
   assert.equal(decode(tamper((d) => { d.e = [[3, 'kazoo', 1]]; })), null, 'unknown instrument in an event');
   assert.equal(decode(tamper((d) => { d.e = [[99, 'rim', 1]]; })), null, 'event outside the bar');
+});
+
+test('a link never carries code; a beat saved on this computer keeps it', async () => {
+  const { compileEach } = await import('../src/beats.js');
+  const b = beat('mine.mew', { tracks: { kick: 'x...............' } });
+  b.each = compileEach('bar % 2 ? [[14, "horn", 1]] : []');
+  assert.equal(decode(encode(b)).each, undefined, 'the link left the code out');
+  const saved = decode(encode(b, { code: true }), { code: true });
+  assert.deepEqual(saved.each(1, Math.random), [[14, 'horn', 1]]);
+  assert.equal(decode(encode(b, { code: true })).each, undefined, 'and a link reader ignores it even if it is there');
 });

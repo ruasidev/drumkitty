@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PRESETS } from '../src/presets.js';
-import { METERS, KIT_IDS } from '../src/sequencer.js';
+import { PRESETS, GROUPS } from '../src/presets.js';
+import { METERS, KIT_IDS, KITS } from '../src/sequencer.js';
 import { FILLS } from '../src/fills.js';
-import { compileBar, unknownInstruments, GRID_CHARS } from '../src/beats.js';
+import { compileBar, unknownInstruments, GRID_CHARS, readChords } from '../src/beats.js';
 import { fillFor } from '../src/sequencer.js';
 import { seeded } from './helpers.js';
 
@@ -27,6 +27,13 @@ test('every library beat is well formed', () => {
       assert.match(l, /^[a-gA-G.][a-gA-G.-]*$/, `${p.file}: bass line (it can't start on a hold)`);
     }
     for (const k of p.fills || []) assert.ok(FILLS[k], `${p.file}: unknown fill ${k}`);
+    if (p.kit) assert.ok(KITS[p.kit], `${p.file}: unknown kit ${p.kit}`);
+    if (p.file !== 'untitled.mew') assert.ok(GROUPS.includes(p.group), `${p.file}: filed under ${p.group}`);
+    if (p.keys) for (const l of p.keys.lines) {
+      const c = readChords(l);
+      assert.notEqual(typeof c, 'string', `${p.file}: ${c}`);
+      assert.equal(c.total, steps, `${p.file}: the chords "${l}" don't fill the bar`);
+    }
   }
 });
 
@@ -38,7 +45,7 @@ test('every library beat plays sixteen bars cleanly, fills and all', () => {
         assert.ok(e.at > -1 && e.at < steps, `${p.file}: ${e.kind} at ${e.at}`);
         assert.ok(Number.isFinite(e.pos) && Number.isFinite(e.ms) && Math.abs(e.ms) < 60, `${p.file}: timing`);
         assert.ok(e.v > 0 && e.v <= 1.2, `${p.file}: ${e.kind} velocity ${e.v}`);
-        assert.ok(KIT_IDS.includes(e.kind) || ['bass', 'swell', 'choke'].includes(e.kind), `${p.file}: ${e.kind}`);
+        assert.ok(KIT_IDS.includes(e.kind) || ['bass', 'keys', 'swell', 'choke'].includes(e.kind), `${p.file}: ${e.kind}`);
       }
     }
   }

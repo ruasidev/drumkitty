@@ -17,6 +17,10 @@ export const ICONS = {
   bulb: S32('<path d="M11 4h10l4 4v9l-4 4v4H11v-4l-4-4V8z" fill="#ffff80" stroke="#000"/><path d="M13 8h2v2h-2z" fill="#fff"/><rect x="11" y="25" width="10" height="2" fill="#c0c0c0" stroke="#000"/><rect x="12" y="27" width="8" height="2" fill="#808080" stroke="#000"/>'),
   info: S32('<circle cx="16" cy="16" r="13" fill="#fff" stroke="#000"/><rect x="14" y="7" width="4" height="4" fill="#2050c0"/><rect x="14" y="13" width="4" height="11" fill="#2050c0"/>'),
   warn: S32('<path d="M16 3l14 25H2z" fill="#ffe000" stroke="#000"/><rect x="14" y="11" width="4" height="9"/><rect x="14" y="22" width="4" height="3"/>'),
+  // The command prompt: a little black window with C:\> in it
+  term16: S16('<rect x="1" y="2" width="14" height="12" fill="#000" stroke="#808080"/><rect x="1" y="2" width="14" height="2" fill="#0a246a"/><rect x="3" y="6" width="1" height="1" fill="#c0c0c0"/><rect x="4" y="7" width="1" height="1" fill="#c0c0c0"/><rect x="3" y="8" width="1" height="1" fill="#c0c0c0"/><rect x="6" y="8" width="3" height="1" fill="#c0c0c0"/>'),
+  term: S32('<rect x="2" y="4" width="28" height="23" fill="#000" stroke="#808080"/><rect x="2" y="4" width="28" height="4" fill="#0a246a"/><rect x="26" y="5" width="2" height="2" fill="#d4d0c8"/>' +
+    '<path d="M5 12h2v1H5zM5 14h1v1H5zM5 16h2v1H5zM9 16h1v1H9zM11 12l2 2-2 2" fill="none" stroke="#c0c0c0"/><rect x="5" y="12" width="1" height="5" fill="#c0c0c0"/><rect x="14" y="16" width="4" height="1" fill="#c0c0c0"/><rect x="5" y="21" width="5" height="2" fill="#c0c0c0"/>'),
   // The kitty, in both sizes: a white cat with pointy ears and a pink nose, drumsticks at the ready
   kitty16: S16('<path d="M3 1h1l2 3h4l2-3h1v4l1 1v6l-2 2H4l-2-2V6l1-1z" fill="#fff" stroke="#000"/><rect x="5" y="7" width="1" height="2"/><rect x="10" y="7" width="1" height="2"/>' +
     '<rect x="7" y="9" width="2" height="1" fill="#ff4fa6"/><rect x="4" y="10" width="1" height="1" fill="#ffb0d6"/><rect x="11" y="10" width="1" height="1" fill="#ffb0d6"/><path d="M0 15l3-3M16 15l-3-3" stroke="#a0602a" stroke-width="1.5"/>'),

@@ -1,11 +1,10 @@
-// Renders the drum kit off the page's thread and hands each sound back as it's done (see loadSounds in engine.js)
-import { render } from './drums.js';
+// Renders sounds off the page's thread and hands each part back as it's done (see work() in engine.js)
+import { parts } from './drums.js';
+
+const buffers = (data) => (Array.isArray(data) ? data.flatMap(buffers) : data instanceof Float32Array ? [data.buffer]
+  : data && typeof data === 'object' ? Object.values(data).flatMap(buffers) : []);
 
 self.onmessage = (e) => {
-  const { sr, kinds } = e.data;
-  for (const kind of kinds) {
-    const data = render(kind, sr);
-    self.postMessage({ kind, data }, data.flatMap((l) => l.takes.flat().map((x) => x.buffer)));
-  }
+  for (const [name, data] of parts(e.data.job, e.data.rate)) self.postMessage({ name, data }, buffers(data));
   self.postMessage({ done: true });
 };

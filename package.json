@@ -1,7 +1,7 @@
 {
   "name": "drumkitty",
   "version": "2.0.3",
-  "description": "DrumKitty 2003: a drum machine in an early-2000s skin. Sixteen physically modeled drums, a step sequencer, fills, a window manager, skins, and BURN TO CD. No build, no backend.",
+  "description": "DrumKitty 2003: a drum machine in an early-2000s skin. Three physically modeled kits, an electric piano, a step sequencer, a Command Prompt for scripting beats, visualizers, a window manager, skins, and BURN TO CD. No build, no backend.",
   "private": true,
   "type": "module",
   "scripts": {

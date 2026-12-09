@@ -6,7 +6,8 @@
 // Dragged and resized windows snap to the screen's edges and to each other's, the way Winamp's did, so a layout
 // lines up without fiddling.
 //
-// A window tells the app it changed size with a "wm:resize" event, and was opened with "wm:open".
+// A window tells the app it changed size with a "wm:resize" event, and was opened with "wm:open". Windows can come
+// and go after the start too (add, remove): a second Visualizer, say.
 import { ICONS } from './icons.js';
 
 const NARROW = 920, TASKBAR = 30, KEY = 'dk-layout', SNAP = 10;
@@ -18,7 +19,7 @@ export function createWM({ taskbarEl, onClose }) {
   const area = () => ({ w: innerWidth, h: innerHeight - TASKBAR });
 
   // ---- Building the chrome ----
-  document.querySelectorAll('[data-win]').forEach((el) => {
+  function setup(el) {
     const id = el.id, d = el.dataset;
     const bar = document.createElement('header');
     bar.className = 'titlebar';
@@ -40,7 +41,11 @@ export function createWM({ taskbarEl, onClose }) {
       minW: +d.minW || 240, minH: +d.minH || 120, auto: d.h === 'auto', task: null, placed: false };
     wins[id].size0 = [wins[id].w, wins[id].h];
     el.hidden = true;
-  });
+  }
+  document.querySelectorAll('[data-win]').forEach(setup);
+  // A window made after the start (it's put in the page and set up, closed until opened)
+  function add(el) { document.body.appendChild(el); setup(el); return wins[el.id]; }
+  function remove(id) { const w = wins[id]; if (!w) return; close(id, true); w.el.remove(); delete wins[id]; save(); }
 
   // ---- Showing a window where it belongs ----
   function place(w) {
@@ -283,7 +288,7 @@ export function createWM({ taskbarEl, onClose }) {
   }
   window.addEventListener('resize', () => Object.values(wins).forEach((w) => { if (w.open) place(w); }));
 
-  return { wins, open, close, focus, minimize, toggleMax, cascade, tile, showDesktop, restore, reset, isOpen: (id) => !!(wins[id] && wins[id].open && !wins[id].min), get active() { return active; } };
+  return { wins, add, remove, open, close, focus, minimize, toggleMax, cascade, tile, showDesktop, restore, reset, isOpen: (id) => !!(wins[id] && wins[id].open && !wins[id].min), get active() { return active; } };
 }
 
 // ---- Context menus (the desktop, the taskbar, title bars, files) ----
@@ -299,7 +304,7 @@ export function menu(x, y, items, above) {
     const b = document.createElement('button');
     b.type = 'button';
     b.setAttribute('role', 'menuitem');
-    b.innerHTML = '<span class="ctx-icon">' + (it.icon ? ICONS[it.icon] || '' : '') + '</span><span></span>';
+    b.innerHTML = '<span class="ctx-icon">' + (it.checked ? '&#10003;' : it.icon ? ICONS[it.icon] || '' : '') + '</span><span></span>';
     b.lastChild.textContent = it.label;
     if (it.bold) b.style.fontWeight = 'bold';
     b.disabled = !!it.disabled;

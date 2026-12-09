@@ -1,23 +1,29 @@
 // DrumKitty 2003: the app. The windows (player, sequencer, pads, mixer, visualizer, library, Beat Script, readme,
 // trash, properties) live in index.html; the window manager (wm.js) moves them about. This file fills them in, runs
 // the sequencer on the audio clock, and does everything else a program from 2003 would do to you.
-import { makeKit, loadSounds, refresh, PANS } from './engine.js';
-import { KIT, KIT_IDS, METERS, CYCLE, sixteenth, fillFor } from './sequencer.js';
-import { FILLS } from './fills.js';
-import { compileBar, inStep, charAt, setStep, refit, toTrack, euclid, CHARS, toScript, fromScript } from './beats.js';
-import { PRESETS } from './presets.js';
+import { makeKit, loadKit, loadExtras, PANS } from './engine.js';
+import { KIT, KIT_IDS, METERS, CYCLE, KITS, BASSES, sixteenth, fillFor } from './sequencer.js';
+import { FILLS, DEFAULT_FILLS } from './fills.js';
+import { compileBar, inStep, charAt, setStep, refit, toTrack, euclid, CHARS, toScript, fromScript, readChords, barsIn, spreadBars, addBar, deleteBar, clearBar } from './beats.js';
+import { PRESETS, GROUPS } from './presets.js';
 import { encode, decode } from './share.js';
 import { render } from './wav.js';
 import { knob } from './knob.js';
-import { meters } from './viz.js';
+import { createViz, MODES } from './viz.js';
 import { stix, TIPS } from './stix.js';
 import { createWM, menu } from './wm.js';
 import { ICONS, fillIcons } from './icons.js';
+import { segments } from './lcd.js';
+import { highlight } from './scriptview.js';
+import { makeCommands } from './commands.js';
+import { terminal } from './terminal.js';
+import { compile as compileProgram, program as programOf, describe as describeError, EXAMPLES as BC_EXAMPLES, HELP as BC_HELP } from './beatcode.js';
+import { beatcodeScreen } from './beatcode-screen.js';
 
 const $ = (id) => document.getElementById(id);
 const html = document.documentElement;
 // Colour groups: drums, hats and shakers, toms, cymbals, and the silly ones
-const GROUP = { kick: 1, snare: 1, clap: 1, rim: 1, hat: 2, open: 2, shaker: 2, bell: 2, tomHi: 3, tomMid: 3, tomLo: 3, crash: 4, ride: 4, boom: 5, scratch: 5, horn: 5 };
+const GROUP = { kick: 1, snare: 1, clap: 1, rim: 1, hat: 2, open: 2, shaker: 2, bell: 2, tomHi: 3, tomMid: 3, tomLo: 3, crash: 4, ride: 4, boom: 5, scratch: 5, horn: 5, bass: 3, keys: 5 };
 const PAD_LAYOUT = ['ride', 'boom', 'scratch', 'horn', 'tomHi', 'tomMid', 'tomLo', 'crash', 'hat', 'open', 'shaker', 'bell', 'kick', 'snare', 'clap', 'rim'];
 const SKINS = [['classic', 'Windows Classic (default)'], ['luna', 'Luna Blue'], ['olive', 'Olive Green'], ['midnight', 'Midnight (for night owls)'], ['emo', 'Emo (rawr xD)']];
 const store = {
@@ -30,32 +36,61 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 // ---- State ----
 let beat = clone(PRESETS[0]);
-const ui = { fills: true, bass: true, humanize: 0.5, volume: 0.8, rec: false, viewBar: 0, mute: {}, solo: {}, level: {}, pan: {}, hits: 0, said: {} };
-let ac = null, kit = null, viz = null;
+const ui = { fills: true, bass: true, keys: true, follow: true, playing: 0, humanize: 0.5, volume: 0.8, rec: false, viewBar: 0, mute: {}, solo: {}, level: {}, pan: {}, hits: 0, said: {} };
+let ac = null, kit = null;
 const assistant = stix();
 
 // ---- Sound on (browsers only allow it after a click) ----
-// The drums are rendered while the splash screen is up; until they're done there's nothing to play
-let sounds = null;
+// The first beat's kit and the keys are rendered while the splash screen is up, at 48 kHz (the usual sound card
+// rate); other kits when a beat asks for one. Until then there's nothing to play. custom: sounds dropped on pads.
+let sounds = null, extras = null, rate = 48000;
+const kits = {}, custom = {};
+const getKit = (id) => kits[id] || (kits[id] = loadKit(id, rate));
+const currentKit = () => (KITS[beat.kit] ? beat.kit : 'studio');
 function startAudio() {
-  if (!sounds) return false;
+  if (!sounds || !extras) return false;
   if (ac) { if (ac.state === 'suspended') ac.resume(); return true; }
   ac = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
-  kit = makeKit(ac, ac.destination, sounds);
-  // The kit was rendered at 48 kHz during the splash; if the sound card runs at another rate, render it again at
-  // that rate in the background and swap it in, so the browser doesn't have to resample every hit
-  if (ac.sampleRate !== sounds.rate) loadSounds(ac.sampleRate).then((fresh) => refresh(sounds, fresh)).catch(() => {});
+  kit = makeKit(ac, ac.destination, sounds, extras);
+  // If the sound card runs at another rate, render it all again at that rate in the background and swap it in, so
+  // the browser doesn't have to resample every hit
+  if (ac.sampleRate !== rate) {
+    rate = ac.sampleRate;
+    Object.keys(kits).forEach((k) => delete kits[k]);
+    getKit(sounds.id).then((s) => { if (s.id === currentKit()) { sounds = s; kit.setKit(s); } }).catch(() => {});
+    loadExtras(rate).then((e) => { extras = e; kit.setExtras(e); }).catch(() => {});
+  }
   kit.volume.gain.value = ui.volume;
   const split = ac.createChannelSplitter(2), left = ac.createAnalyser(), right = ac.createAnalyser();
   left.fftSize = right.fftSize = 1024;
   kit.volume.connect(split); split.connect(left, 0); split.connect(right, 1);
-  viz = meters($('viz'), $('vu'), kit.analyser, left, right);
+  viz.connect(kit.analyser, left, right, $('vu'));
   applyLevels();
   return true;
 }
+// Play the beat on its own kit, loading it first if it's new
+function useKit() {
+  const id = currentKit();
+  $('kitSel').value = id;
+  if (!sounds || sounds.id === id) return;
+  lcd('status', 'LOAD');
+  status('Loading the ' + KITS[id] + '...');
+  getKit(id).then((s) => {
+    if (currentKit() !== id) return;
+    sounds = s;
+    if (kit) kit.setKit(s);
+    lcd('status', seq.on ? (ui.rec ? 'REC' : 'PLAY') : 'READY');
+    status(KITS[id] + ' loaded ^_^');
+  }).catch(() => status('Couldn\'t load the ' + KITS[id] + ' :('));
+}
 
 // ---- Windows ----
-const wm = createWM({ taskbarEl: $('tasks'), onClose: (id) => { if (id === 'w-player') { shutDown(); return false; } return true; } });
+const wm = createWM({ taskbarEl: $('tasks'), onClose: (id) => {
+  if (id === 'w-player') { shutDown(); return false; }
+  // A second (third...) Visualizer goes away for good when it's closed
+  if (/^w-viz-\d+$/.test(id)) setTimeout(() => { viz.remove(views[id]); delete views[id]; wm.remove(id); saveViz(); });
+  return true;
+} });
 function setTitle(id, text) {
   const w = wm.wins[id];
   w.el.querySelector('.tb-title').textContent = text;
@@ -98,14 +133,20 @@ function travel(from, to, word) {
 function showLoaded(b) {
   const meterChanged = b.meter !== beat.meter;
   beat = b;
+  ui.doubled = null;
+  syncDouble();
   if (meterChanged) { ui.viewBar = 0; if (seq.on) { seq.step = 0; seq.bar = 0; seq.next = ac.currentTime + 0.05; } buildGrid(); } else paintAll();
   showBeat();
   syncScript(true);
 }
 
+function syncDouble() {
+  document.querySelectorAll('[data-act="double"]').forEach((b) => b.setAttribute(b.getAttribute('role') === 'menuitemcheckbox' ? 'aria-checked' : 'aria-pressed', ui.doubled ? 'true' : 'false'));
+}
+
 // ---- The step grid ----
 const grid = $('grid'), chase = $('chase');
-const rows = {};
+const rows = {}, info = {};
 const groupStarts = () => METERS[beat.meter].group.reduce((acc, n) => { acc.push(acc[acc.length - 1] + n); return acc; }, [0]).slice(0, -1);
 function buildGrid() {
   const steps = METERS[beat.meter].steps, starts = groupStarts();
@@ -133,6 +174,15 @@ function buildGrid() {
     rows[k.id] = { row, led: row.querySelector('.row-led'), name: row.querySelector('.row-name'), cells: list, m: row.querySelector('[data-k="m"]'), s: row.querySelector('[data-k="s"]') };
     row.dataset.id = k.id;
   });
+  [['bass', 'BASS'], ['keys', 'KEYS']].forEach(([id, name]) => {
+    const row = document.createElement('div');
+    row.className = 'row row-info';
+    row.title = 'Click to edit the ' + id + ' in beat.txt';
+    row.innerHTML = '<i class="row-led"></i><span class="row-name">' + name + '</span><span class="row-ms"></span><div class="row-steps"></div>';
+    row.addEventListener('click', () => editScriptLine(id));
+    grid.appendChild(row);
+    info[id] = { row, led: row.querySelector('.row-led'), cells: row.querySelector('.row-steps') };
+  });
   paintAll();
   syncMS();
 }
@@ -154,21 +204,58 @@ function paintAll() {
     rows[k.id].name.innerHTML = k.name + (tr && tr.loop ? '<em>&#8635;' + tr.grids[0].length + '</em>' : tr && tr.grids.length > 1 ? '<em>&times;' + tr.grids.length + '</em>' : '');
     for (let s = 0; s < steps; s++) paint(k.id, s);
   });
+  paintInfo();
   barInfo();
+  if (!seq.on && wm.isOpen('w-term')) bcPreview();
 }
-// How many different bars the beat has (lists take turns; loops and each() change every bar, so 8 is plenty to look at)
-function barCount() {
-  let n = 1;
-  Object.values(beat.tracks).forEach((t) => { n = Math.max(n, t.loop ? 8 : t.grids.length); });
-  if (beat.bass) n = Math.max(n, beat.bass.lines.length);
-  return Math.min(8, n);
+// The bass line and the chords, under the drums: read-only here (they're written in beat.txt; click to go there)
+function paintInfo() {
+  const bar = ui.viewBar, line = beat.bass && beat.bass.lines[bar % beat.bass.lines.length];
+  info.bass.cells.innerHTML = line ? [...line].map((ch) => (ch === '-' ? '<span class="note hold"></span>' : /[a-g]/i.test(ch) ? '<span class="note">' + ch.toUpperCase() + (ch === ch.toUpperCase() ? "'" : '') + '</span>' : '<span></span>')).join('')
+    : '<span class="none" style="grid-column: 1 / -1">no bass (add a bass: line in beat.txt)</span>';
+  const chords = beat.keys && readChords(beat.keys.lines[bar % beat.keys.lines.length]);
+  info.keys.cells.innerHTML = chords && typeof chords !== 'string' ? chords.map((c) => '<span class="chord" style="grid-column: ' + (Math.floor(c.at) + 1) + ' / span ' + Math.max(1, Math.round(c.len)) + '">' + esc(c.name) + '</span>').join('')
+    : '<span class="none" style="grid-column: 1 / -1">no chords (add a keys: line in beat.txt)</span>';
+  info.bass.row.classList.toggle('is-off', !ui.bass);
+  info.bass.row.querySelector('.row-name').textContent = 'BASS' + (beat.bass ? ' \u00b7 ' + (beat.bass.type || 'synth').toUpperCase() : '');
+  info.bass.row.title = 'Click to edit the bass in beat.txt. Right-click BASS on the player to change its sound.';
+  info.keys.row.classList.toggle('is-off', !ui.keys);
 }
+// ---- Bars: a tab for each bar along the top of the sequencer. A change to a step changes only the bar on view. ----
 function barInfo() {
-  $('barNum').textContent = (ui.viewBar % barCount()) + 1 + '/' + barCount();
-  $('seqNote').textContent = beat.file + '  ' + beat.bpm + ' BPM  ' + (METERS[beat.meter].label || beat.meter);
+  const n = barsIn(beat), at = ui.viewBar % n, playing = seq.on ? ui.playing % n : -1;
+  $('barTabs').innerHTML = Array.from({ length: n }, (_, i) => '<button type="button" role="tab" class="bartab" data-bar="' + i + '" aria-selected="' + (i === at) + '">' +
+      (i === playing ? '<i class="bt-led"></i>' : '') + 'Bar ' + (i + 1) + '</button>').join('') +
+    '<span class="bt-tools"><button type="button" class="tool tool-text" data-bt="add" title="Add a bar after this one: a copy of it, for u to change">+ Add Bar</button>' +
+    (n > 1 ? '<button type="button" class="tool tool-text" data-bt="del" title="Take this bar out">Delete Bar</button>' : '') +
+    '<button type="button" class="tool tool-text" data-bt="clear" title="Empty the drums in this bar">Clear Bar</button>' +
+    '<label class="bt-follow" title="Show each bar as it plays"><input type="checkbox" id="followBar"' + (ui.follow ? ' checked' : '') + '> Follow</label></span>';
+  $('seqNote').textContent = (n > 1 ? 'Editing bar ' + (at + 1) + ' of ' + n + ' (changes only this bar)' : 'One bar, round and round. + Add Bar to make the next one different!') +
+    '   ' + beat.bpm + ' BPM ' + (METERS[beat.meter].label || beat.meter);
 }
-$('barPrev').addEventListener('click', () => { if (!seq.on) { ui.viewBar = (ui.viewBar + barCount() - 1) % barCount(); paintAll(); } });
-$('barNext').addEventListener('click', () => { if (!seq.on) { ui.viewBar = (ui.viewBar + 1) % barCount(); paintAll(); } });
+$('barTabs').addEventListener('click', (e) => {
+  const tab = e.target.closest('[data-bar]'), b = e.target.closest('[data-bt]');
+  if (tab) { ui.viewBar = +tab.dataset.bar; if (seq.on) ui.follow = false; paintAll(); return; }
+  if (!b) return;
+  const at = ui.viewBar % barsIn(beat);
+  remember();
+  if (b.dataset.bt === 'add') { addBar(beat, at); ui.viewBar = at + 1; if (seq.on) ui.follow = false; toast('Bar ' + (at + 2) + ' is a copy of bar ' + (at + 1) + '. Change it up!! ^_^'); }
+  else if (b.dataset.bt === 'del') { deleteBar(beat, at); ui.viewBar = Math.max(0, at - 1); }
+  else clearBar(beat, at);
+  paintAll(); syncScript(true);
+});
+$('barTabs').addEventListener('change', (e) => {
+  if (e.target.id !== 'followBar') return;
+  ui.follow = e.target.checked;
+  if (ui.follow && seq.on) { ui.viewBar = ui.playing; paintAll(); }
+});
+// Before a step changes: every part written out bar by bar, so the change lands in this bar only
+function editable(id) {
+  const n = barsIn(beat);
+  if (n < 2) return;
+  spreadBars(beat, n);
+  if (!beat.tracks[id]) beat.tracks[id] = { grids: Array(n).fill('.'.repeat(METERS[beat.meter].steps)), loop: false, nudge: 0, gain: 1 };
+}
 // Clicking and painting
 let painting = null;
 grid.addEventListener('pointerdown', (e) => {
@@ -197,6 +284,7 @@ grid.addEventListener('contextmenu', (e) => {
   syncScript();
 });
 function writeStep(id, s, ch, quiet) {
+  editable(id);
   setStep(beat, id, ui.viewBar, s, ch);
   paint(id, s);
   if (!quiet && CHARS[ch] && kit) kit.play(id, ac.currentTime, Math.min(1, CHARS[ch]));
@@ -215,6 +303,7 @@ grid.addEventListener('keydown', (e) => {
     writeStep(id, s, CYCLE[tr ? charAt(tr, ui.viewBar, s, steps) : '.'] || '.');
     syncScript();
   } else if (e.key === 'Delete' || e.key === 'Backspace') { remember(); writeStep(id, s, '.'); syncScript(); }
+  else if (e.key === 'PageDown' || e.key === 'PageUp') { const n = barsIn(beat); ui.viewBar = (ui.viewBar % n + (e.key === 'PageDown' ? 1 : n - 1)) % n; if (seq.on) ui.follow = false; paintAll(); }
   else return;
   e.preventDefault();
   e.stopPropagation();
@@ -242,7 +331,7 @@ function applyLevels() {
     if (rows[id]) rows[id].row.classList.toggle('is-muted', !audible(id));
     if (kit) { kit.level(id, audible(id) ? (ui.level[id] === undefined ? 1 : ui.level[id]) : 0); if (ui.pan[id] !== undefined) kit.pan(id, ui.pan[id]); }
   });
-  if (kit) kit.level('bass', ui.level.bass === undefined ? 1 : ui.level.bass);
+  if (kit) ['bass', 'keys'].forEach((id) => { kit.level(id, ui.level[id] === undefined ? 1 : ui.level[id]); if (ui.pan[id] !== undefined) kit.pan(id, ui.pan[id]); });
 }
 
 // ---- The pads ----
@@ -294,7 +383,7 @@ const horns = [];
 function hitPad(id) {
   if (!startAudio()) return;
   kit.play(id, ac.currentTime, 1);
-  flash(id);
+  flash(id, 1);
   if (ui.rec && seq.on) { record(id); syncScriptSoon(); }
   ui.hits++;
   $('sbHits').textContent = ui.hits + ' hit' + (ui.hits === 1 ? '' : 's') + (ui.hits % 100 === 0 ? '!!! w00t' : '');
@@ -307,8 +396,9 @@ function hitPad(id) {
   if (id === 'bell') status('Downloading more cowbell... ' + (90 + Math.floor(Math.random() * 10)) + '%');
 }
 const flashTimers = {};
-function flash(id) {
-  const els = [rows[id] && rows[id].led, padEls[id], document.querySelector('.strip[data-id="' + id + '"] .strip-led')].filter(Boolean);
+function flash(id, v) {
+  viz.hit(id, v === undefined ? 1 : v);
+  const els = [rows[id] && rows[id].led, info[id] && info[id].led, padEls[id], document.querySelector('.strip[data-id="' + id + '"] .strip-led')].filter(Boolean);
   els.forEach((el) => el.classList.add('is-hit'));
   clearTimeout(flashTimers[id]);
   flashTimers[id] = setTimeout(() => els.forEach((el) => el.classList.remove('is-hit')), 90);
@@ -318,20 +408,26 @@ function flash(id) {
 const seq = { on: false, bar: 0, step: 0, next: 0, timer: 0, compiled: [], plan: null, recent: [] };
 const at = (t, fn) => setTimeout(fn, Math.max(0, (t - ac.currentTime) * 1000));
 function tick() {
-  const steps = METERS[beat.meter].steps;
   while (seq.next < ac.currentTime + 0.12) {
-    const s = seq.step, t0 = seq.next, sd = sixteenth(beat.bpm);
+    const s = seq.step, t0 = seq.next;
     if (s === 0) {
+      // A BEATCODE program says what this bar plays (anything, even the time signature); then whatever the DOS
+      // prompt runs every few bars; then the bar is put together
+      if (bc.runner) runProgram(seq.bar);
+      const said = cmds.onBar(seq.bar);
+      if (said.length) term.print(said);
       seq.plan = fillFor(beat, seq.bar);
       seq.compiled = compileBar(beat, seq.bar, { fills: ui.fills, plan: seq.plan, humanize: ui.humanize });
-      const bar = seq.bar, plan = ui.fills ? seq.plan : null;
-      at(t0, () => barUI(bar, plan));
+      const bar = seq.bar, plan = ui.fills ? seq.plan : null, compiled = seq.compiled, steps = METERS[beat.meter].steps, bb = beat;
+      at(t0, () => { barUI(bar, plan); viz.bar(compiled, steps); bcScreen.showBar(compiled, steps, bar, bb); bcScreen.status({ bar, bpm: bb.bpm, kit: currentKit() }); });
     }
+    const sd = sixteenth(beat.bpm), steps = METERS[beat.meter].steps;
     for (const e of inStep(seq.compiled, s)) {
       const t = t0 + (e.pos - s) * sd + e.ms / 1000;
-      if (e.kind === 'bass') { if (ui.bass && beat.bass) kit.bass(t, e.midi, e.dur * sd - 0.02, beat.bass); continue; }
+      if (e.kind === 'bass') { if (ui.bass && beat.bass) { kit.bass(t, e.midi, e.dur * sd - 0.02, beat.bass); at(t, () => flash('bass')); } continue; }
+      if (e.kind === 'keys') { if (ui.keys) { kit.keys(t, e.midi, e.v, e.dur * sd - 0.03); at(t, () => flash('keys')); } continue; }
       kit.play(e.kind, t, e.v, e.len ? e.len * sd : undefined);
-      if (rows[e.kind]) at(t, () => flash(e.kind));
+      if (rows[e.kind]) at(t, () => flash(e.kind, e.v));
     }
     seq.recent.push({ bar: seq.bar, s, t: t0 });
     if (seq.recent.length > 64) seq.recent.shift();
@@ -347,6 +443,7 @@ function play() {
   seq.on = true; seq.bar = 0; seq.step = 0; seq.recent = [];
   seq.next = ac.currentTime + 0.08;
   kit.resetGlide();
+  kit.transport(true);
   tick();
   seq.timer = setInterval(tick, 25);
   $('play').setAttribute('aria-pressed', 'true');
@@ -356,8 +453,11 @@ function play() {
 function stop() {
   seq.on = false;
   clearInterval(seq.timer);
+  if (kit) kit.transport(false);
+  if (bc.runner) { bc.runner = null; bcScreen.stopped(); }
+  setTimeout(() => { if (!seq.on && wm.isOpen('w-term')) bcPreview(); });
   $('play').setAttribute('aria-pressed', 'false');
-  ui.viewBar = 0;
+  if (ui.follow) ui.viewBar = 0;
   stepUI(0, -1);
   barUI(0, null);
   lcd('status', 'STOP');
@@ -365,9 +465,9 @@ function stop() {
 }
 function barUI(bar, plan) {
   if (!seq.on) plan = null;
-  const was = ui.viewBar;
-  ui.viewBar = seq.on ? bar : ui.viewBar;
-  if (was % barCount() !== ui.viewBar % barCount() || Object.values(beat.tracks).some((t) => t.loop)) paintAll(); else barInfo();
+  const was = ui.viewBar, n = barsIn(beat);
+  if (seq.on) { ui.playing = bar; if (ui.follow) ui.viewBar = bar; }
+  if (was % n !== ui.viewBar % n || Object.values(beat.tracks).some((t) => t.loop)) paintAll(); else barInfo();
   [...chase.children].forEach((c, s) => c.classList.toggle('is-fill', !!plan && !plan.small && s >= plan.from));
   if (seq.on) lcd('status', plan && !plan.small ? 'FILL!' : ui.rec ? 'REC' : 'PLAY');
 }
@@ -375,6 +475,9 @@ let nowCol = -1;
 function stepUI(bar, s) {
   if (nowCol >= 0) { KIT_IDS.forEach((id) => { const c = rows[id].cells[nowCol]; if (c) c.classList.remove('is-now'); }); if (chase.children[nowCol]) chase.children[nowCol].classList.remove('is-now'); }
   nowCol = s;
+  viz.step(s);
+  scriptStep(bar, s);
+  if (s >= 0) bcScreen.step(s);
   if (s < 0) return;
   KIT_IDS.forEach((id) => { const c = rows[id].cells[s]; if (c) c.classList.add('is-now'); });
   if (chase.children[s]) chase.children[s].classList.add('is-now');
@@ -387,15 +490,20 @@ function record(id) {
   let best = null;
   seq.recent.forEach((r) => { if (!best || Math.abs(r.t - now) < Math.abs(best.t - now)) best = r; });
   if (!best) return;
+  editable(id);
   setStep(beat, id, best.bar, best.s, 'x');
-  if (best.bar % barCount() === ui.viewBar % barCount()) paint(id, best.s);
+  if (best.bar % barsIn(beat) === ui.viewBar % barsIn(beat)) paint(id, best.s);
 }
 
 // ---- The LCD ----
 const JOKES = ['DO NOT TURN OFF UR COMPUTER', 'U HAVE 0 NEW MESSAGES', 'NOW WITH 40% MORE COWBELL', 'Y2K COMPLIANT', 'BEST VIEWED AT 800X600',
   'SIGN MY GUESTBOOK!!', '0 SAMPLES HARMED', 'REMEMBER 2 DEFRAG', 'PHAT BEATS LOADING', 'RAWR XD', 'BRB', 'THIS IS TEH BEST DRUM MACHINE EVER'];
 // The BPM is padded to the three digits of its unlit "888" behind it
-function lcd(what, value) { $({ bpm: 'lcdBpm', bar: 'lcdBar', meter: 'lcdMeter', status: 'lcdStatus' }[what]).textContent = what === 'bpm' ? String(value).padStart(3, ' ') : value; }
+// The BPM and bar are seven-segment digits; the rest is plain text
+function lcd(what, value) {
+  const el = $({ bpm: 'lcdBpm', bar: 'lcdBar', meter: 'lcdMeter', status: 'lcdStatus' }[what]);
+  if (what === 'bpm' || what === 'bar') segments(el, String(value), 3); else el.textContent = value;
+}
 function marquee() {
   const m = METERS[beat.meter];
   const text = '*** ' + beat.name.toUpperCase() + ' *** ' + beat.file + ' *** ' + (m.label || beat.meter) + ' @ ' + beat.bpm + ' BPM *** ' +
@@ -411,6 +519,7 @@ function showBeat() {
   tempoKnob.set(beat.bpm);
   swingKnob.set(beat.swing || 0);
   $('meter').value = beat.meter;
+  useKit();
   barInfo();
   marquee();
 }
@@ -472,11 +581,36 @@ $('meter').addEventListener('change', (e) => {
 });
 function setToggle(key, on) {
   ui[key] = on;
-  $({ fills: 'fills', bass: 'bassBtn' }[key]).setAttribute('aria-pressed', on ? 'true' : 'false');
-  $({ fills: 'optFills', bass: 'optBass' }[key]).checked = on;
+  $({ fills: 'fills', bass: 'bassBtn', keys: 'keysBtn' }[key]).setAttribute('aria-pressed', on ? 'true' : 'false');
+  const opt = $({ fills: 'optFills', bass: 'optBass', keys: 'optKeys' }[key]);
+  if (opt) opt.checked = on;
+  if (key !== 'fills') paintInfo();
 }
 $('fills').addEventListener('click', () => setToggle('fills', !ui.fills));
+$('fills').addEventListener('contextmenu', (e) => { e.preventDefault(); fillsDialog(); });
 $('bassBtn').addEventListener('click', () => setToggle('bass', !ui.bass));
+// Right-click BASS: which bass plays the line (each one plays a note as u pick it)
+$('bassBtn').addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  if (!beat.bass) { toast('This beat has no bass line yet. Add one in beat.txt (bass: c...|..g.) ^_^'); return; }
+  menu(e.clientX, e.clientY, ['synth', 'sub', 'reese', 'acid', 'finger', 'upright', '808'].map((id) => ({ label: BASSES[id], checked: (beat.bass.type || 'synth') === id, act: () => setBass(id) })));
+});
+function setBass(id) {
+  remember();
+  beat.bass.type = id;
+  paintInfo(); syncScript(true);
+  if (startAudio()) kit.bass(ac.currentTime + 0.02, 40, 0.5, beat.bass);
+  status('Bass: ' + BASSES[id]);
+}
+$('keysBtn').addEventListener('click', () => setToggle('keys', !ui.keys));
+// The kit
+Object.entries(KITS).forEach(([id, name]) => { const o = document.createElement('option'); o.value = id; o.textContent = name.replace(/ \(.*/, ''); o.title = name; $('kitSel').appendChild(o); });
+$('kitSel').addEventListener('change', (e) => {
+  remember();
+  if (e.target.value === 'studio') delete beat.kit; else beat.kit = e.target.value;
+  useKit(); syncScript(true); marquee();
+  if (e.target.value === 'dusty') assistant.say('ooh dusty. very chill. much vinyl :3');
+});
 $('play').addEventListener('click', () => (seq.on ? stop() : play()));
 $('stop').addEventListener('click', stop);
 function setRec(on) {
@@ -491,6 +625,7 @@ $('rec').addEventListener('click', () => setRec(!ui.rec));
 $('padRec').addEventListener('click', () => setRec(!ui.rec));
 
 // ---- The mixer: a strip per drum, the bass, and the master ----
+const panKnobs = {};
 function buildMixer() {
   const mx = $('mixer');
   const strip = (id, name, master) => {
@@ -498,7 +633,7 @@ function buildMixer() {
     el.className = 'strip' + (master ? ' master' : '');
     el.dataset.id = id;
     el.style.setProperty('--c', GROUP[id] ? 'var(--c' + GROUP[id] + ')' : '#fff');
-    const top = master || id === 'bass' ? '<i class="strip-led" style="visibility:hidden"></i>' : '<i class="strip-led"></i>';
+    const top = master ? '<i class="strip-led" style="visibility:hidden"></i>' : '<i class="strip-led"></i>';
     el.innerHTML = '<small>' + name + '</small>' + top + '<span class="pan-slot"></span><input class="fader" type="range" min="0" max="120" step="1" aria-label="' + name + ' level" /><output></output>' +
       (KIT_IDS.includes(id) ? '<span class="ms-row"><button class="ms" type="button" data-k="m" title="Mute">M</button><button class="ms" type="button" data-k="s" title="Solo">S</button></span>' : '<span class="ms-row" style="height:15px"></span>');
     const fader = el.querySelector('.fader'), out = el.querySelector('output');
@@ -511,7 +646,7 @@ function buildMixer() {
       fader.value = Math.round(v0 * 100); show(v0);
       fader.addEventListener('input', () => { ui.level[id] = fader.value / 100; show(ui.level[id]); applyLevels(); });
       if (id !== 'bass') {
-        const p = knob({ label: 'PAN', min: -1, max: 1, value: ui.pan[id] === undefined ? PANS[id] || 0 : ui.pan[id], step: 0.05, format: (v) => v.toFixed(2), onChange: (v) => { ui.pan[id] = v; if (kit) kit.pan(id, v); } });
+        const p = panKnobs[id] = knob({ label: 'PAN', min: -1, max: 1, value: ui.pan[id] === undefined ? PANS[id] || 0 : ui.pan[id], step: 0.05, format: (v) => v.toFixed(2), onChange: (v) => { ui.pan[id] = v; if (kit) kit.pan(id, v); } });
         p.el.title = 'Pan (double-click to center... well, to where it started)';
         el.querySelector('.pan-slot').appendChild(p.el);
       }
@@ -520,6 +655,7 @@ function buildMixer() {
   };
   KIT.forEach((k) => strip(k.id, k.name.replace(' HAT', '').replace('COWBELL', 'C.BELL'), false));
   strip('bass', 'BASS', false);
+  strip('keys', 'KEYS', false);
   strip('master', 'MASTER', true);
   syncMS();
 }
@@ -595,22 +731,31 @@ const ACTIONS = {
   share, burn: burnDialog, shutdown: shutDown,
   clear: () => { remember(); beat.tracks = {}; delete beat.events; delete beat.each; buildGrid(); syncScript(true); toast('Pattern cleared. The bass stays. The bass always stays.'); },
   lucky,
+  // A switch: on, the hats go double time; off, the hats u had come back
   double: () => {
     remember();
-    const steps = METERS[beat.meter].steps;
-    beat.tracks.hat = toTrack(Array.from({ length: steps }, (_, s) => (s % 4 === 0 ? 'x' : s % 2 === 0 ? 'o' : 'g')).join(''));
-    paintAll(); syncScript(true);
-    toast('Hats in double time. Hold on 2 ur hat!!');
+    if (ui.doubled) {
+      if (ui.doubled.before) beat.tracks.hat = ui.doubled.before; else delete beat.tracks.hat;
+      ui.doubled = null;
+      toast('Hats back 2 normal ^_^');
+    } else {
+      ui.doubled = { before: beat.tracks.hat ? clone(beat.tracks.hat) : null };
+      const steps = METERS[beat.meter].steps;
+      beat.tracks.hat = toTrack(Array.from({ length: steps }, (_, s) => (s % 4 === 0 ? 'x' : s % 2 === 0 ? 'o' : 'g')).join(''));
+      toast('Hats in double time. Hold on 2 ur hat!! (click x2 HATS again to undo it)');
+    }
+    syncDouble(); paintAll(); syncScript(true);
   },
   undo: () => travel(history.back, history.fwd, 'undo'),
   redo: () => travel(history.fwd, history.back, 'redo'),
   tap,
+  fillsPick: () => fillsDialog(),
   defrag, cascade: () => wm.cascade(), tile: () => wm.tile(), desktop: () => wm.showDesktop(),
   resetLayout: () => { wm.reset(defaults); toast('Windows put back where they started ^_^'); },
   tip: tipOfTheDay,
   keys: () => msg('Keyboard Shortcuts', 'info', '<table>' + [
     ['Space', 'Play / Stop'], ['1 2 3 4', 'Ride, 808, Scratch, AIRHORN'], ['Q W E R', 'Toms and Crash'], ['A S D F', 'Hats, Shaker, Cowbell'],
-    ['Z X C V', 'Kick, Snare, Clap, Rim'], ['T', 'Tap tempo (tap along!!)'], ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Ctrl+S', 'Save As'], ['Ctrl+O', 'My Beats'], ['Arrow keys', 'Move around the grid'], ['Enter / Delete', 'Change / clear a step']
+    ['Z X C V', 'Kick, Snare, Clap, Rim'], ['T', 'Tap tempo (tap along!!)'], ['Right-click FILLS', 'Pick which fills play'], ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'], ['Ctrl+S', 'Save As'], ['Ctrl+O', 'My Beats'], ['Arrow keys', 'Move around the grid'], ['Enter / Delete', 'Change / clear a step']
   ].map((r) => '<tr><td><kbd>' + r[0] + '</kbd></td><td>' + r[1] + '</td></tr>').join('') + '</table>'),
   about: () => msg('About DrumKitty', 'kitty', '<p><b>DrumKitty 2003</b><br>Version 2.0.3 (Build 1337)</p><p>Thank u for registering!! :D</p>' +
     '<p>This product is licensed to:<br><b>YOU</b></p><p>Physical memory available to DrumKitty: like a lot<br>Samples used: 0 (it\'s all math!!)</p>' +
@@ -643,6 +788,18 @@ function lucky() {
 
 // ---- Save As, Send to Friend ----
 function savedBeats() { try { return JSON.parse(store.get('dk-saved', '[]')) || []; } catch (err) { return []; } }
+// Save the beat under a file name (cleaned up, .mew on the end); returns the name it got
+function saveBeat(file) {
+  file = String(file || '').trim().replace(/[^\w.()\- ]/g, '') || beat.file || 'untitled';
+  if (!/\.mew$/.test(file)) file += '.mew';
+  beat.file = file;
+  beat.name = file.replace(/\.mew$/, '').replace(/_/g, ' ');
+  const saved = savedBeats().filter((s) => s.file !== file);
+  saved.unshift({ file, code: encode(beat, { code: true }) });
+  store.set('dk-saved', JSON.stringify(saved.slice(0, 50)));
+  showBeat(); fillLibrary(); syncScript(true);
+  return file;
+}
 function saveAs() {
   const name = /^(untitled|from_a_friend)\.mew$/.test(beat.file) ? 'my_beat_FINAL.mew' : beat.file.replace(/\.mew$/, '_v2.mew');
   dialog('Save As', 'save', '<p>Save in: <b>My Beats</b></p><p><label>File name:<br><input id="saveName" maxlength="60"></label></p><p>Save as type: DrumKitty Beat (*.mew)</p>' +
@@ -653,15 +810,7 @@ function saveAs() {
     const go = () => {
       let file = input.value.trim().replace(/[^\w.()\- ]/g, '') || 'untitled';
       if (!/\.mew$/.test(file)) file += '.mew';
-      const doSave = () => {
-        beat.file = file;
-        beat.name = file.replace(/\.mew$/, '').replace(/_/g, ' ');
-        const saved = savedBeats().filter((s) => s.file !== file);
-        saved.unshift({ file, code: encode(beat) });
-        store.set('dk-saved', JSON.stringify(saved.slice(0, 50)));
-        showBeat(); fillLibrary(); syncScript(true);
-        toast('Saved ' + file + '!! :D');
-      };
+      const doSave = () => { saveBeat(file); toast('Saved ' + file + '!! :D'); };
       if (savedBeats().some((s) => s.file === file)) msg('Confirm Save As', 'warn', '<p>' + esc(file) + ' already exists.</p><p>Do you want to replace it?</p>', [['Yes', doSave], ['No', saveAs]]);
       else { closeDialog(true); doSave(); }
     };
@@ -703,8 +852,9 @@ async function burn() {
   const levels = {};
   KIT_IDS.forEach((id) => { levels[id] = audible(id) ? (ui.level[id] === undefined ? 1 : ui.level[id]) : 0; });
   try {
-    const playing = ui.bass ? beat : Object.assign(clone(beat), { bass: undefined });
-    const [blob] = await Promise.all([render(playing, bars, { fills: ui.fills, humanize: ui.humanize, levels, sounds }), new Promise((r) => setTimeout(r, 2800))]);
+    ['bass', 'keys'].forEach((id) => { levels[id] = ui.level[id] === undefined ? 1 : ui.level[id]; });
+    const opts = { fills: ui.fills, humanize: ui.humanize, bass: ui.bass, keys: ui.keys, levels, pans: ui.pan, sounds, extras, custom };
+    const [blob] = await Promise.all([render(beat, bars, opts), new Promise((r) => setTimeout(r, 2800))]);
     clearInterval(timer);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -728,27 +878,69 @@ $('nudge').addEventListener('click', () => {
   const w = $('w-player');
   w.animate([{ translate: '0 0' }, { translate: '-6px 2px' }, { translate: '7px -2px' }, { translate: '-5px -2px' }, { translate: '5px 2px' }, { translate: '0 0' }], { duration: 400, easing: 'steps(10)' });
   const kinds = Object.keys(FILLS).filter((k) => k !== 'soft');
-  const fill = FILLS[kinds[Math.floor(Math.random() * kinds.length)]](8, Math.random), sd = sixteenth(beat.bpm), t0 = ac.currentTime + 0.03;
-  fill.ev.forEach((e) => { const t = t0 + Math.max(0, e[0]) * sd; kit.play(e[1], t, e[2], e[1] === 'swell' ? 8 * sd : undefined); if (rows[e[1]]) at(t, () => flash(e[1])); });
+  playFill(kinds[Math.floor(Math.random() * kinds.length)]);
   status('You have just sent a Nudge!');
 });
+// Play a fill right now, half a bar of it
+function playFill(kind) {
+  if (!startAudio()) return;
+  const fill = FILLS[kind](8, Math.random), sd = sixteenth(beat.bpm), t0 = ac.currentTime + 0.03;
+  fill.ev.forEach((e) => { const t = t0 + Math.max(0, e[0]) * sd; kit.play(e[1], t, e[2], e[1] === 'swell' ? 8 * sd : undefined); if (rows[e[1]]) at(t, () => flash(e[1])); });
+}
+// Which fills the drummer plays (the beat's fills: list), with a Try button for each
+const FILL_NAMES = { toms: 'Down the toms', sextuplet: 'Sextuplets round the kit', linear: 'Linear (one limb at a time)', crescendo: 'Snare crescendo',
+  flams: 'Flams', stop: 'Stop time!! (everybody out)', buildup: 'Build-up (4 the drop)', gallop: 'Gallop', glitch: 'Glitch (skipping CD)',
+  avalanche: 'Avalanche (double kick)', jazz: 'Jazz bombs', rolls: 'Hat rolls (trap)', dj: 'DJ scratch + AIRHORN', soft: 'Soft (4 quiet songs)' };
+function fillsDialog() {
+  const on = new Set(beat.fills || DEFAULT_FILLS);
+  dialog('Fills', 'drum', '<p>Which fills should the drummer play? A fill every 4 bars, a big one every 8. Tick as many as u like!!</p><div class="fill-list">' +
+    Object.keys(FILLS).map((k) => '<label><input type="checkbox" value="' + k + '"' + (on.has(k) ? ' checked' : '') + '> ' + FILL_NAMES[k] + '</label><button class="btn btn-small" type="button" data-try="' + k + '">Try</button>').join('') +
+    '</div><p><label><input type="checkbox" id="fillsOn"' + (ui.fills ? ' checked' : '') + '> Play fills</label></p>' +
+    '<div class="dialog-buttons"><button class="btn" type="button" id="fillsOk" data-default>OK</button><button class="btn" type="button" data-close-dialog>Cancel</button></div>', () => {
+    $('dialogBody').querySelectorAll('[data-try]').forEach((b) => b.addEventListener('click', () => playFill(b.dataset.try)));
+    $('fillsOk').addEventListener('click', () => {
+      const picked = [...$('dialogBody').querySelectorAll('.fill-list input:checked')].map((i) => i.value);
+      remember();
+      beat.fills = picked.length ? picked : ['soft'];
+      setToggle('fills', $('fillsOn').checked);
+      closeDialog(true);
+      syncScript(true);
+      toast(picked.length ? 'The drummer will play: ' + picked.map((k) => k).join(', ') + ' ^_^' : 'No fills ticked, so just soft ones. The drummer is sad :(');
+    });
+  });
+}
 $('burn').addEventListener('click', burnDialog);
 $('share').addEventListener('click', share);
 
-// ---- Beat Script: the beat as text, both ways ----
+// ---- Beat Script: the beat as text, both ways, coloured in, with the step that's playing lit up ----
 const script = $('script');
-let scriptTimer = 0;
+let scriptTimer = 0, scriptErrors = new Set(), scriptNow = null;
 function scriptStatus(t) { $('scriptStatus').textContent = t; }
+function renderScript() {
+  const r = highlight(script.value, scriptErrors, scriptNow);
+  $('scriptHl').innerHTML = r.html;
+  $('scriptGutter').innerHTML = r.gutter;
+  scrollScript();
+}
+function scrollScript() {
+  $('scriptHl').scrollTop = script.scrollTop; $('scriptHl').scrollLeft = script.scrollLeft;
+  $('scriptGutter').scrollTop = script.scrollTop;
+}
 function syncScript(force) {
   if (!force && document.activeElement === script) return;
   script.value = toScript(beat);
+  scriptErrors = new Set();
+  renderScript();
 }
 let syncTimer = 0;
 function syncScriptSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(() => syncScript(), 300); }
 script.addEventListener('input', () => {
+  renderScript();
   clearTimeout(scriptTimer);
   scriptTimer = setTimeout(() => {
     const { beat: b, errors } = fromScript(script.value, beat);
+    scriptErrors = new Set(errors.map((e) => e.line));
+    renderScript();
     if (errors.length) { scriptStatus('Line ' + errors[0].line + ': ' + errors[0].msg + ' :(' + (errors.length > 1 ? '  (+' + (errors.length - 1) + ' more)' : '')); return; }
     remember();
     const meterChanged = b.meter !== beat.meter;
@@ -758,17 +950,135 @@ script.addEventListener('input', () => {
     scriptStatus('Applied ^_^');
   }, 350);
 });
+script.addEventListener('scroll', scrollScript);
+// Tab types two spaces (it's a text editor, not a form)
+script.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab' || e.shiftKey) return;
+  e.preventDefault();
+  document.execCommand('insertText', false, '  ');
+});
 const caret = () => { const before = script.value.slice(0, script.selectionStart).split('\n'); $('scriptPos').textContent = 'Ln ' + before.length + ', Col ' + (before[before.length - 1].length + 1); };
 script.addEventListener('keyup', caret);
 script.addEventListener('click', caret);
 script.addEventListener('blur', () => syncScript());
+// The step that's playing, lit up in every line (only while the window's open)
+function scriptStep(bar, s) {
+  scriptNow = s < 0 ? null : { bar, s, steps: METERS[beat.meter].steps };
+  if (wm.isOpen('w-script')) renderScript();
+}
+// Go to a line in beat.txt (the BASS and KEYS rows under the grid), starting one if there isn't one
+function editScriptLine(key) {
+  wm.open('w-script');
+  let i = script.value.search(new RegExp('^' + key + ':', 'm'));
+  if (i < 0) {
+    const sample = key === 'keys' ? 'keys: Dm9:8 G13:8 , Cmaj9:16' : 'bass: ' + 'c...'.repeat(METERS[beat.meter].steps / 4).slice(0, METERS[beat.meter].steps);
+    script.value = script.value.replace(/\n*$/, '\n') + sample + '\n';
+    i = script.value.lastIndexOf(sample);
+    script.dispatchEvent(new Event('input'));
+  }
+  script.focus();
+  script.setSelectionRange(i, script.value.indexOf('\n', i));
+  caret();
+}
+
+// ---- The Command Prompt: script beats by typing (commands.js has the commands, terminal.js the window) ----
+const library = () => PRESETS.map((p) => ({ file: p.file, size: encode(p).length, beat: () => p }))
+  .concat(savedBeats().map((s) => ({ file: s.file, size: s.code.length, beat: () => Object.assign(decode(s.code, { code: true }) || clone(PRESETS[PRESETS.length - 1]), { file: s.file }) })));
+const cmds = makeCommands({
+  beat: () => beat,
+  set: (b, quiet) => { if (!quiet) remember(); showLoaded(b); },
+  play, stop, playing: () => seq.on,
+  hit: (k, v) => { if (startAudio()) { kit.play(k, ac.currentTime, v); flash(k, v); } },
+  fill: (k) => playFill(k),
+  library,
+  load: (b) => loadBeat(b),
+  save: (name) => saveBeat(name),
+  undo: () => ACTIONS.undo(), redo: () => ACTIONS.redo(),
+  mix(id, what, v) {
+    if (what === 'mute' || what === 'solo') { (what === 'mute' ? ui.mute : ui.solo)[id] = v; syncMS(); }
+    else if (what === 'level') { ui.level[id] = v; const f = document.querySelector('.strip[data-id="' + id + '"] .fader'); if (f) { f.value = Math.round(v * 100); f.dispatchEvent(new Event('input')); } }
+    else { ui.pan[id] = v; if (panKnobs[id]) panKnobs[id].set(v); }
+    applyLevels();
+  },
+  toggle: (k, on) => setToggle(k, on),
+  open: (id) => wm.open(id),
+  close: () => wm.close('w-term'),
+  launch: () => showBeatcode(),
+  type: (lines) => term.type(lines)
+});
+const term = terminal($('term'), {
+  run: (line) => cmds.run(line),
+  complete: (line) => cmds.complete(line),
+  prompt: 'C:\\DRUMKITTY>',
+  banner: ['DrumKitty [Version 2.0.3.1337]', '(C) Copyright 2001-2003 Kitty Soft Inc.', '', 'Type HELP for help, or DEMO to watch it make a beat :3', '']
+});
+
+// ---- BEATCODE.EXE: beats as programs (beatcode.js runs them, beatcode-screen.js is the DOS program) ----
+const bc = { runner: null };
+const bcScreen = beatcodeScreen($('bc'), {
+  examples: BC_EXAMPLES, help: BC_HELP, kits: KITS, kit: () => currentKit(),
+  live: store.get('dk-bc-live', '1') === '1',
+  setLive: (on) => store.set('dk-bc-live', on ? '1' : '0'),
+  save: (code) => store.set('dk-bc', code),
+  fromBeat: () => programOf(beat),
+  saveBeat: () => 'Saved ' + saveBeat(beat.file) + ' to My Beats ^_^',
+  // Check the program on a spare copy first, so a mistake never stops the music; then it takes over, now if the
+  // beat's stopped (it starts playing), or at the next bar if it's playing
+  run(code) {
+    try { compileProgram(code)(seq.on ? seq.bar : 0, beat); } catch (e) { return { error: describeError(e) }; }
+    bc.runner = compileProgram(code);
+    if (seq.on) return { ok: true, when: 'next' };
+    remember();
+    play();
+    return { ok: true, when: 'now' };
+  },
+  stop: () => stop(),
+  exit: () => showShell()
+});
+// One bar of the program: its beat goes in (if it goes wrong, the last bar's beat plays again and it says why)
+function runProgram(bar) {
+  try {
+    const { beat: b, out } = bc.runner(bar, beat), meterChanged = b.meter !== beat.meter;
+    beat = b;
+    if (meterChanged) buildGrid(); else paintAll();
+    showBeat();
+    syncScript(true);
+    if (out.length) bcScreen.print(out);
+  } catch (e) {
+    bcScreen.print([{ text: 'Bar ' + (bar + 1) + ': ' + describeError(e) + '  (playing the last bar again)', cls: 'err' }]);
+  }
+}
+// What the pattern box shows when nothing's playing: the bar on view in the sequencer
+function bcPreview() {
+  const steps = METERS[beat.meter].steps;
+  bcScreen.showBar(compileBar(beat, ui.viewBar, { humanize: 0 }), steps, ui.viewBar, beat);
+  bcScreen.status({ bar: ui.viewBar, bpm: beat.bpm, kit: currentKit() });
+}
+function showShell() {
+  if (bc.runner) { bc.runner = null; bcScreen.stopped(); }
+  $('bc').hidden = true; $('term').hidden = false;
+  setTitle('w-term', 'MS-DOS Prompt');
+  term.print(['', 'Type BEATCODE to go back in, or EXIT to close the window.', '']);
+  term.focus();
+}
+function showBeatcode() {
+  $('term').hidden = true; $('bc').hidden = false;
+  setTitle('w-term', 'BEATCODE.EXE');
+  bcPreview();
+  bcScreen.focus();
+}
+bcScreen.setCode(store.get('dk-bc', '') || programOf(beat));
+bcScreen.print(['BEATCODE.EXE 1.0  (c) 2003 Kitty Soft Inc.', { text: 'Ur beat, written as a program. Press F5 to run it!! F1 = help, F2 = examples (try LOFI.BC :3)', cls: 'dim' }]);
+wm.wins['w-term'].el.addEventListener('wm:open', () => setTimeout(() => { if ($('bc').hidden) term.focus(); else showBeatcode(); }));
 
 // ---- The library and the trash ----
 let libSel = 0;
 function fillLibrary() {
   const list = $('libList'), saved = savedBeats();
   const item = (key, file, note) => '<button class="lib-item" type="button" role="option" data-i="' + key + '"><span>' + ICONS.new + '</span><b>' + esc(file) + '</b><small>' + note + '</small></button>';
-  list.innerHTML = '<div class="lib-group">Sample Beats</div>' + PRESETS.map((p, i) => item('p' + i, p.file, p.bpm + ' bpm')).join('') +
+  const note = (p) => p.bpm + ' bpm' + (p.kit ? ' ' + p.kit : '') + (p.keys ? ' +keys' : '');
+  const folder = (g) => '<div class="lib-group">' + ICONS.open + ' ' + esc(g) + '</div>' + PRESETS.map((p, i) => ((p.group || 'Start Fresh') === g ? item('p' + i, p.file, note(p)) : '')).join('');
+  list.innerHTML = ['Start Fresh'].concat(GROUPS).map(folder).join('') +
     '<div class="lib-group">My Beats</div>' + (saved.length ? saved.map((s, i) => item('s' + i, s.file, '')).join('') : '<div class="lib-item" style="color:var(--lo)">(nothing here yet. File &gt; Save As!!)</div>');
   $('libCount').textContent = (PRESETS.length + saved.length) + ' object(s)        1.44 MB free';
   select(Math.min(libSel, list.querySelectorAll('button.lib-item').length - 1));
@@ -782,7 +1092,7 @@ function select(i, listEl) {
 function openItem(item) {
   const key = item.dataset.i;
   if (key[0] === 'p') { const p = PRESETS[+key.slice(1)]; loadBeat(p, 'Opened ' + p.file); return; }
-  const s = savedBeats()[+key.slice(1)], b = s && decode(s.code);
+  const s = savedBeats()[+key.slice(1)], b = s && decode(s.code, { code: true });
   if (b) { b.file = s.file; loadBeat(b, 'Opened ' + s.file); } else msg('DrumKitty', 'warn', '<p>The file is corrupted. Blame the 56k modem :(</p>');
 }
 $('libList').addEventListener('click', (e) => { const b = e.target.closest('button.lib-item'); if (b) select([...$('libList').querySelectorAll('button.lib-item')].indexOf(b)); });
@@ -843,6 +1153,19 @@ $('readme').value = [
   '-----------------------------------------------------',
   ' WHATS NEW IN 2.0.3',
   '-----------------------------------------------------',
+  ' * THREE KITS!!! Studio, Dusty (lo-fi, it sounds like',
+  '   an old record, crackle and all) and Electro (808',
+  '   style). Pick one on the player under KIT.',
+  ' * KEYS!! An electric piano plays chords. Write them',
+  '   in beat.txt: keys: Dm9:8 G13:8',
+  ' * Command Prompt!!! Script ur beat by typing. Try',
+  '   DEMO. Try EVERY 2 RAND SHAKER. Feel like a hacker.',
+  ' * beat.txt has colours now and shows where the beat',
+  '   is. Ooooh.',
+  ' * Visualizers: 8 of them (Waterfall! Starfield!',
+  '   Mystify!!) and u can open as many as u want.',
+  ' * Right-click FILLS to pick ur fills.',
+  ' * The ride cymbal no longer sounds like a doorbell.',
   ' * ALL NEW DRUMS!!! Every hit is worked out from how',
   '   real drums vibrate. Real physics. On ur computer.',
   '   Each drum has a few different hits so it never',
@@ -945,6 +1268,7 @@ $('optTurbo').addEventListener('change', (e) => {
 });
 function setSkin(id) {
   html.dataset.skin = id;
+  readColours();
   store.set('dk-skin', id);
   document.querySelector('meta[name="theme-color"]').content = getComputedStyle(html).getPropertyValue('--title-a').trim();
 }
@@ -1044,7 +1368,7 @@ $('taskbarBar').addEventListener('contextmenu', (e) => {
 });
 const START = [
   ['w-player', 'kitty16', 'DrumKitty Player'], ['w-seq', 'new', 'Step Sequencer'], ['w-pads', 'drum16', 'Drum Pads'], ['w-mixer', 'speaker', 'Mixer'],
-  ['w-viz', 'burn', 'Visualizer'], ['w-lib', 'open', 'My Beats'], ['w-script', 'notepad', 'Beat Script (beat.txt)'], ['w-readme', 'notepad', 'README.TXT'], null,
+  ['w-viz', 'burn', 'Visualizer'], ['w-lib', 'open', 'My Beats'], ['w-script', 'notepad', 'Beat Script (beat.txt)'], ['w-term', 'term16', 'BEATCODE.EXE'], ['w-readme', 'notepad', 'README.TXT'], null,
   ['w-props', 'info', 'Properties'], ['defrag', 'lucky', 'Defragment Beat'], ['ringtones', 'warn', 'FREE RINGTONES!!!'], ['tip', 'bulb', 'Tip of the Day'], null,
   ['shutdown', 'stop', 'Shut Down...']
 ];
@@ -1094,18 +1418,50 @@ function toast(text, title) {
   toast.t = setTimeout(() => $('toast').classList.remove('is-on'), 3600);
 }
 document.addEventListener('visibilitychange', () => { document.title = document.hidden ? '~*~ brb drumming ~*~' : 'DrumKitty 2003 - ' + beat.file; });
-// The visualizer's two modes
-$('w-viz').addEventListener('contextmenu', (e) => {
-  if (e.target.closest('.titlebar')) return;
-  e.preventDefault();
-  const set = (m) => { if (viz) viz.mode = m; $('vizMode').textContent = 'Mode: ' + (m === 'bars' ? 'Bars' : 'Oscilloscope') + ' (right-click to change)'; };
-  menu(e.clientX, e.clientY, [{ label: 'Bars', act: () => set('bars') }, { label: 'Oscilloscope', act: () => set('scope') }]);
-});
+// ---- Visualizers: as many windows as u like, each in a mode of its own (right-click to pick, double-click to cycle) ----
+const vizColours = {};
+const viz = createViz(vizColours);
+function readColours() { const cs = getComputedStyle(html); KIT_IDS.forEach((id) => { vizColours[id] = cs.getPropertyValue('--c' + GROUP[id]).trim(); }); }
+const views = {};
+function saveViz() { store.set('dk-viz', JSON.stringify(Object.fromEntries(Object.entries(views).map(([id, v]) => [id, v.mode])))); }
+function hookViz(el, mode) {
+  const view = views[el.id] = viz.add(el.querySelector('canvas'), mode);
+  const show = () => {
+    el.querySelector('.statusbar .sb').textContent = 'Mode: ' + MODES[view.mode] + ' (right-click for more, double-click for the next one)';
+    setTitle(el.id, 'Visualizer - ' + MODES[view.mode]);
+    saveViz();
+  };
+  const set = (m) => { view.setMode(m); show(); };
+  el.addEventListener('contextmenu', (e) => {
+    if (e.target.closest('.titlebar')) return;
+    e.preventDefault();
+    menu(e.clientX, e.clientY, Object.entries(MODES).map(([m, name]) => ({ label: name, checked: view.mode === m, act: () => set(m) }))
+      .concat([{ sep: true }, { label: 'New Visualizer', icon: 'burn', act: () => newViz(view.mode === 'bars' ? 'scope' : 'bars') }]));
+  });
+  el.querySelector('canvas').addEventListener('dblclick', () => { const k = Object.keys(MODES); set(k[(k.indexOf(view.mode) + 1) % k.length]); });
+  show();
+}
+// Another Visualizer window, opened a step down from the last
+function vizWindow(id, mode) {
+  const el = document.createElement('section');
+  el.className = 'window'; el.id = id;
+  Object.assign(el.dataset, { win: '', title: 'Visualizer', icon: 'burn', w: '330', h: '220', minW: '200', minH: '120' });
+  el.innerHTML = '<div class="win-body viz-body"><canvas class="viz" aria-hidden="true"></canvas></div><footer class="statusbar"><span class="sb sb-grow"></span></footer>';
+  wm.add(el);
+  hookViz(el, mode);
+}
+function newViz(mode) {
+  let n = 2;
+  while (wm.wins['w-viz-' + n]) n++;
+  vizWindow('w-viz-' + n, mode);
+  wm.open('w-viz-' + n);
+}
+ACTIONS.newViz = () => newViz('scope');
 
 // ---- The splash screen (it really is loading the drums), then Tip of the Day ----
 let fromLink = false;
 function splashDone() {
-  if ($('splash').hidden || !sounds) return;
+  if ($('splash').hidden || !sounds || !extras) return;
   $('splash').hidden = true;
   if (store.get('dk-tips', '1') === '1') tipOfTheDay();
   setTimeout(() => toast('Stix has signed in.', 'DrumKitty Messenger'), 1200);
@@ -1117,24 +1473,30 @@ const DLLS = { kick: 'kick.dll', snare: 'snare.dll', clap: 'clap.ocx', rim: 'rim
   crash: 'crash.dll', ride: 'ride.dll', boom: '808.sys', scratch: 'wikiwiki.dll', horn: 'AIRHORN.EXE' };
 const EXTRA = ['Feeding the kitty...', 'Untangling yarn...', 'Waking up Stix...', 'Reticulating snares...'];
 let splashReady = false;
-loadSounds(48000, (kind, done, total) => {
-  $('splashLoad').textContent = 'Loading ' + DLLS[kind] + '...';
-  $('splashBlocks').innerHTML = '<i></i>'.repeat(Math.round(done / total * 22));
-}).then((s) => {
-  sounds = s;
-  let i = 0;
-  // A few more blocks for show, then go
-  const t = setInterval(() => {
-    $('splashLoad').textContent = i < EXTRA.length ? EXTRA[i] : 'Done! ^_^';
-    $('splashBlocks').insertAdjacentHTML('beforeend', '<i></i>');
-    if (++i > EXTRA.length + 1 || splashReady) { clearInterval(t); splashDone(); }
-  }, 140);
-}).catch(() => {
-  $('splashLoad').textContent = 'Error loading drums!! Press F5 and try again :(';
-});
+// The first beat's kit, then the keys, the bass guitars and the record: 19 parts in all, a block on the progress bar each
+function boot() {
+  let done = 0;
+  const step = (name) => {
+    $('splashLoad').textContent = 'Loading ' + (DLLS[name] || { keys: 'rhodes.dll', basses: 'bassguitar.dll', vinyl: 'vinyl.sys' }[name] || name) + '...';
+    $('splashBlocks').innerHTML = '<i></i>'.repeat(Math.round(++done / 19 * 22));
+  };
+  kits[currentKit()] = loadKit(currentKit(), rate, step);
+  kits[currentKit()].then((s) => { sounds = s; return loadExtras(rate, step); }).then((e) => {
+    extras = e;
+    let i = 0;
+    // A few more blocks for show, then go
+    const t = setInterval(() => {
+      $('splashLoad').textContent = i < EXTRA.length ? EXTRA[i] : 'Done! ^_^';
+      $('splashBlocks').insertAdjacentHTML('beforeend', '<i></i>');
+      if (++i > EXTRA.length + 1 || splashReady) { clearInterval(t); splashDone(); }
+    }, 140);
+  }).catch(() => {
+    $('splashLoad').textContent = 'Error loading drums!! Press F5 and try again :(';
+  });
+}
 $('splash').addEventListener('click', () => {
   splashReady = true;
-  if (sounds) { startAudio(); splashDone(); } else $('splashLoad').textContent += ' (hold on, still loading the drums!!)';
+  if (sounds && extras) { startAudio(); splashDone(); } else $('splashLoad').textContent = 'Hold on, still loading the drums!! :3';
 });
 
 // ---- Start ----
@@ -1145,7 +1507,16 @@ fillIcons();
 buildGrid();
 buildMixer();
 showBeat();
+lcd('bar', '01.1');
 syncScript(true);
 fillLibrary();
 fillTrash();
+readColours();
+{
+  let saved = {};
+  try { saved = JSON.parse(store.get('dk-viz', '{}')) || {}; } catch (err) { saved = {}; }
+  hookViz($('w-viz'), saved['w-viz'] || 'bars');
+  Object.keys(saved).filter((id) => /^w-viz-\d+$/.test(id)).forEach((id) => vizWindow(id, saved[id]));
+}
 wm.restore(defaults);
+boot();

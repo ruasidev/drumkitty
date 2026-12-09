@@ -14,6 +14,17 @@ export const KIT = [
 ];
 export const KIT_IDS = KIT.map((k) => k.id);
 
+// The basses a bass line can be played on (engine.js plays them)
+export const BASSES = {
+  synth: 'Synth', sub: 'Sub', reese: 'Reese', acid: 'Acid', finger: 'Finger (electric)', upright: 'Upright (acoustic)', 808: '808'
+};
+
+// The kits a beat can be played on (their sounds are in drums.js)
+export const KITS = {
+  studio: 'Studio Kit', dusty: 'Dusty Kit (lo-fi)', electro: 'Electro Kit (808-style)', jazz: 'Jazz Kit (brushes)',
+  arena: 'Arena Kit (80s gated)', chip: '8-Bit Kit (chiptune)', kitty: 'Kitty Kit (meow!!)'
+};
+
 // Time signatures: how many sixteenths in a bar, and how the bar is counted (group sizes in sixteenths)
 export const METERS = {
   '4/4': { steps: 16, group: [4, 4, 4, 4] },

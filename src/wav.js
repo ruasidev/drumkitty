@@ -24,21 +24,25 @@ export function encodeWav(channels, sampleRate) {
   return buf;
 }
 
-// Render `bars` bars of a beat (fills on or off, track levels as in the mixer, the kit's sounds from loadSounds)
-// and return a WAV Blob.
+// Render `bars` bars of a beat and return a WAV Blob. opts: { fills, humanize, bass, keys (on or off), levels and
+// pans (as in the mixer), sounds (the kit, from loadKit), extras (from loadExtras), custom (sounds loaded onto pads) }
 export async function render(beat, bars, opts) {
   const steps = METERS[beat.meter].steps, sd = sixteenth(beat.bpm), tail = 2.5;
   const rate = opts.sounds.rate, length = Math.ceil((bars * steps * sd + tail) * rate);
   const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   const ctx = new OAC(2, length, rate);
-  const kit = makeKit(ctx, ctx.destination, opts.sounds);
+  const kit = makeKit(ctx, ctx.destination, opts.sounds, opts.extras);
   Object.keys(opts.levels || {}).forEach((id) => kit.level(id, opts.levels[id]));
+  Object.keys(opts.pans || {}).forEach((id) => kit.pan(id, opts.pans[id]));
+  Object.keys(opts.custom || {}).forEach((id) => kit.load(id, opts.custom[id]));
   kit.volume.gain.value = 1;
+  kit.transport(true);
   for (let bar = 0; bar < bars; bar++) {
     const t0 = 0.05 + bar * steps * sd;
     for (const e of compileBar(beat, bar, { fills: opts.fills, plan: fillFor(beat, bar), humanize: opts.humanize })) {
       const t = t0 + e.pos * sd + e.ms / 1000;
-      if (e.kind === 'bass') kit.bass(t, e.midi, e.dur * sd - 0.02, beat.bass);
+      if (e.kind === 'bass') { if (opts.bass !== false) kit.bass(t, e.midi, e.dur * sd - 0.02, beat.bass); }
+      else if (e.kind === 'keys') { if (opts.keys !== false) kit.keys(t, e.midi, e.v, e.dur * sd - 0.03); }
       else kit.play(e.kind, t, e.v, e.len ? e.len * sd : undefined);
     }
   }

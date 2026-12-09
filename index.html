@@ -20,6 +20,7 @@
         <button class="icon" type="button" data-open="w-player"><span data-icon="kitty"></span><b>DrumKitty 2003</b></button>
         <button class="icon" type="button" data-open="w-lib"><span data-icon="folder"></span><b>My Beats</b></button>
         <button class="icon" type="button" data-open="w-script"><span data-icon="notepad"></span><b>beat.txt</b></button>
+        <button class="icon" type="button" data-open="w-term"><span data-icon="term"></span><b>BEATCODE.EXE</b></button>
         <button class="icon" type="button" data-open="w-readme"><span data-icon="notepad"></span><b>README.TXT</b></button>
         <button class="icon" type="button" data-open="w-trash"><span data-icon="trash"></span><b>Trash Can</b></button>
         <button class="icon" type="button" data-open="ringtones"><span data-icon="warn"></span><b>FREE_RINGTONES.exe</b></button>
@@ -47,8 +48,9 @@
             <hr />
             <button type="button" data-act="clear">Clear Pattern</button>
             <button type="button" data-act="lucky">I'm Feeling Lucky</button>
-            <button type="button" data-act="double">Double-Time Hats</button>
+            <button type="button" data-act="double" role="menuitemcheckbox" aria-checked="false">Double-Time Hats</button>
             <button type="button" data-act="tap">Tap Tempo<kbd>T</kbd></button>
+            <button type="button" data-act="fillsPick">Fills...</button>
             <hr />
             <button type="button" data-act="defrag">Defragment Beat...</button>
           </div></div>
@@ -58,7 +60,9 @@
             <button type="button" data-act="w:w-pads">Drum Pads</button>
             <button type="button" data-act="w:w-mixer">Mixer</button>
             <button type="button" data-act="w:w-viz">Visualizer</button>
+            <button type="button" data-act="newViz">New Visualizer</button>
             <button type="button" data-act="w:w-script">Beat Script</button>
+            <button type="button" data-act="w:w-term">BEATCODE (DOS)</button>
             <button type="button" data-act="w:w-lib">Beat Library</button>
             <hr />
             <button type="button" data-act="cascade">Cascade</button>
@@ -84,8 +88,8 @@
         <div class="lcd">
           <div class="lcd-marquee"><span id="lcdMarquee"></span></div>
           <div class="lcd-row">
-            <div class="lcd-cell"><small>BPM</small><b id="lcdBpm" data-ghost="888">120</b></div>
-            <div class="lcd-cell"><small>BAR</small><b id="lcdBar" data-ghost="88.8">01.1</b></div>
+            <div class="lcd-cell"><small>BPM</small><b id="lcdBpm" class="seg"></b></div>
+            <div class="lcd-cell"><small>BAR</small><b id="lcdBar" class="seg"></b></div>
             <div class="lcd-cell"><small>TIME</small><b id="lcdMeter">4/4</b></div>
             <div class="lcd-cell lcd-right"><small>STATUS</small><b id="lcdStatus">READY</b></div>
           </div>
@@ -95,9 +99,15 @@
           <button class="hw" type="button" id="stop" title="Stop"><span data-icon="stop"></span><span class="sr">Stop</span></button>
           <button class="hw" type="button" id="rec" aria-pressed="false" title="Record the pads into the pattern"><span data-icon="rec"></span><span class="sr">Record</span></button>
           <span class="hw-sep"></span>
-          <button class="led" type="button" id="fills" aria-pressed="true" title="A fill every 4 bars, a big one every 8"><i></i>FILLS</button>
-          <button class="led" type="button" id="bassBtn" aria-pressed="true" title="Play the bass line"><i></i>BASS</button>
-          <label class="meter-pick" title="Time signature"><small>TIME SIG</small><select id="meter"></select></label>
+          <span class="switches">
+            <button class="led" type="button" id="fills" aria-pressed="true" title="A fill every 4 bars, a big one every 8 (right-click to pick which fills!)"><i></i>FILLS</button>
+            <button class="led" type="button" id="bassBtn" aria-pressed="true" title="Play the bass line (right-click to pick the bass!)"><i></i>BASS</button>
+            <button class="led" type="button" id="keysBtn" aria-pressed="true" title="Play the chords on the electric piano"><i></i>KEYS</button>
+          </span>
+          <span class="picks">
+            <label class="meter-pick" title="Time signature"><small>TIME SIG</small><select id="meter"></select></label>
+            <label class="meter-pick" title="Which drum kit plays the beat"><small>KIT</small><select id="kitSel"></select></label>
+          </span>
         </div>
         <div class="knobs" id="knobs"></div>
         <div class="player-actions">
@@ -118,15 +128,14 @@
       <div class="toolbar">
         <button class="tool" type="button" data-act="clear" title="Clear pattern"><span data-icon="new"></span></button>
         <button class="tool" type="button" data-act="lucky" title="I'm Feeling Lucky"><span data-icon="lucky"></span></button>
-        <button class="tool tool-text" type="button" data-act="double" title="Double-time hats">x2 HATS</button>
+        <button class="tool tool-text" type="button" data-act="double" aria-pressed="false" title="Double-time hats (click again to put ur hats back)">x2 HATS</button>
         <span class="tool-sep"></span>
         <button class="tool tool-text" type="button" data-act="undo" title="Undo (Ctrl+Z)">UNDO</button>
         <button class="tool tool-text" type="button" data-act="redo" title="Redo (Ctrl+Y)">REDO</button>
         <span class="tool-sep"></span>
-        <span class="barview">View bar: <button class="tool tool-text" type="button" id="barPrev" aria-label="Previous bar">&lt;</button><b id="barNum">1</b><button class="tool tool-text" type="button" id="barNext" aria-label="Next bar">&gt;</button></span>
-        <span class="tool-sep"></span>
         <span class="tool-note" id="seqNote"></span>
       </div>
+      <div class="bartabs" id="barTabs" role="tablist" aria-label="Bars"></div>
       <div class="win-body seq-body">
         <div class="seq-scroll">
           <div class="chase" id="chase" aria-hidden="true"></div>
@@ -152,7 +161,7 @@
     <!-- ===== Visualizer ===== -->
     <section class="window" id="w-viz" data-win data-title="Visualizer" data-icon="burn" data-w="330" data-h="220" data-min-w="200" data-min-h="120">
       <div class="win-body viz-body"><canvas class="viz" id="viz" aria-hidden="true"></canvas></div>
-      <footer class="statusbar"><span class="sb sb-grow" id="vizMode">Mode: Bars (right-click to change)</span></footer>
+      <footer class="statusbar"><span class="sb sb-grow" id="vizMode"></span></footer>
     </section>
 
     <!-- ===== Beat Library ===== -->
@@ -173,8 +182,19 @@
         <div class="menu"><button type="button" class="menu-btn"><u>H</u>elp</button>
           <div class="menu-list"><button type="button" data-act="scriptHelp">How to write a beat</button></div></div>
       </nav>
-      <textarea class="notepad" id="script" spellcheck="false" autocomplete="off" aria-label="Beat Script"></textarea>
+      <div class="code" id="scriptEd">
+        <pre class="code-gutter" id="scriptGutter" aria-hidden="true"></pre>
+        <div class="code-area">
+          <pre class="code-hl" id="scriptHl" aria-hidden="true"></pre>
+          <textarea class="code-in" id="script" spellcheck="false" autocomplete="off" wrap="off" aria-label="Beat Script"></textarea>
+        </div>
+      </div>
       <footer class="statusbar"><span class="sb sb-grow" id="scriptStatus">Edit the text and the beat follows.</span><span class="sb" id="scriptPos">Ln 1, Col 1</span></footer>
+    </section>
+
+    <!-- ===== BEATCODE.EXE: beats as programs, in a DOS window (Alt+X drops to the DOS prompt itself) ===== -->
+    <section class="window" id="w-term" data-win data-title="BEATCODE.EXE" data-icon="term16" data-w="880" data-h="580" data-min-w="560" data-min-h="360">
+      <div class="dos"><div class="bc" id="bc"></div><div class="term" id="term" hidden></div></div>
     </section>
 
     <!-- ===== README.TXT ===== -->
